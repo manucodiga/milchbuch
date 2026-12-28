@@ -192,7 +192,8 @@ function balTotals(bal) {
 function renderYearSel() {
   var ys = Object.keys(S.years).map(Number);
   var cur = new Date().getFullYear();
-  [cur, S.year].forEach(function (y) { if (ys.indexOf(y) < 0) ys.push(y); });
+  // Vorjahr immer anbieten, damit man im Januar noch den Vermögensstand per 31.12. erfassen kann
+  [cur, cur - 1, S.year].forEach(function (y) { if (ys.indexOf(y) < 0) ys.push(y); });
   ys.sort(function (a, b) { return b - a; });
   $('#yearSel').innerHTML = ys.map(function (y) {
     return '<option value="' + y + '"' + (y === S.year ? ' selected' : '') + '>' + y + (isClosed(y) ? ' 🔒' : '') + '</option>';
