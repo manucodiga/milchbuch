@@ -1,0 +1,858 @@
+/* Milchbuch – einfache Einnahmen-/Ausgabenrechnung (Art. 957 Abs. 2 OR)
+ * Alle Daten bleiben lokal im Browser (IndexedDB). Kein Server.
+ * Bewusst ohne neuere JS-Syntax (kein ?. / ??), damit es auch auf alten iPhones läuft.
+ */
+'use strict';
+
+// ---------------------------------------------------------------- Konstanten
+var TYPES = {
+  A:  { label: 'Ausgabe',       sign: -1, biz: true,  hint: 'Geschäftliche Ausgabe (bezahlt).' },
+  E:  { label: 'Einnahme',      sign:  1, biz: true,  hint: 'Geschäftliche Einnahme (Zahlung erhalten).' },
+  PE: { label: 'Privateinlage', sign:  1, biz: false, hint: 'Privates Geld ins Geschäft eingelegt (z.B. vom Privatkonto aufs Geschäftskonto). Zählt nicht als Einnahme.' },
+  PB: { label: 'Privatbezug',   sign: -1, biz: false, hint: 'Geld fürs Private aus dem Geschäft genommen. Zählt nicht als Ausgabe.' }
+};
+var CATS = {
+  E: ['Verkäufe / Dienstleistungen', 'Übrige Erträge'],
+  A: ['Material / Waren / Fremdleistungen', 'Löhne / Personal', 'Miete / Raumkosten',
+      'Unterhalt / Reparaturen', 'Fahrzeug / Transport', 'Versicherungen / Gebühren', 'Energie',
+      'Büro / Telefon / Internet', 'Software / IT', 'Werbung / Marketing', 'Reisen / Spesen',
+      'Weiterbildung / Fachliteratur', 'Anschaffungen (Geräte, Mobiliar)',
+      'AHV/IV/EO (eigene Beiträge)', 'Bankspesen / Zinsen', 'Übriger Aufwand'],
+  PE: ['Privateinlage'],
+  PB: ['Privatbezug']
+};
+var BAL = [
+  ['kasse', 'Kasse (Bargeld)', 'A'],
+  ['bank', 'Bank / Post', 'A'],
+  ['debitoren', 'Offene Kundenrechnungen', 'A'],
+  ['vorraete', 'Vorräte / angefangene Arbeiten', 'A'],
+  ['anlagen', 'Geräte, Mobiliar, Fahrzeuge (Restwert)', 'A'],
+  ['kreditoren', 'Offene Rechnungen von Lieferanten', 'P'],
+  ['darlehen', 'Darlehen / Kredite', 'P']
+];
+var IMG_MAX = 1800, IMG_Q = 0.72, THUMB_MAX = 220, THUMB_Q = 0.6;
+
+// ---------------------------------------------------------------- Helfer
+function $(s, r) { return (r || document).querySelector(s); }
+function $all(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+function todayISO() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function nowISO() { return new Date().toISOString(); }
+function fmtDate(iso) { if (!iso) return ''; var p = iso.slice(0, 10).split('-'); return p[2] + '.' + p[1] + '.' + p[0]; }
+function fmtDateTime(iso) { var d = new Date(iso); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nrStr(e) { return e.year + '-' + ('00' + e.n).slice(-3); }
+
+// Beträge werden als ganze Rappen gespeichert (keine Rundungsfehler).
+function parseCHF(s) {
+  if (s == null) return NaN;
+  s = String(s).replace(/['’\s]/g, '').replace(',', '.').replace(/^CHF/i, '');
+  if (s === '' || s === '.' || !/^\d*(\.\d{0,2})?$/.test(s)) return NaN;
+  return Math.round(parseFloat(s) * 100);
+}
+function fmt(r) {
+  r = r || 0;
+  var neg = r < 0; r = Math.abs(r);
+  var fr = ('0' + (r % 100)).slice(-2);
+  var int = String(Math.floor(r / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+  return (neg ? '-' : '') + int + '.' + fr;
+}
+
+function toast(msg, ms) {
+  var t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, ms || 2500);
+}
+function modal(html, buttons) {
+  // buttons: [{label, cls, value}] -> Promise<value>
+  return new Promise(function (resolve) {
+    var box = $('#modalBox');
+    box.innerHTML = html;
+    (buttons || [{ label: 'OK', value: true, cls: 'primary' }]).forEach(function (b) {
+      var el = document.createElement('button');
+      el.className = 'btn ' + (b.cls || '');
+      el.textContent = b.label;
+      el.onclick = function () {
+        if (b.onClick) { b.onClick(function (v) { $('#modal').hidden = true; resolve(v); }); return; }
+        $('#modal').hidden = true; resolve(b.value);
+      };
+      box.appendChild(el);
+    });
+    $('#modal').hidden = false;
+  });
+}
+function closeModal() { $('#modal').hidden = true; }
+function confirmBox(text, yes, danger) {
+  return modal('<p>' + esc(text) + '</p>', [
+    { label: yes || 'OK', value: true, cls: danger ? 'danger' : 'primary' },
+    { label: 'Abbrechen', value: false }
+  ]);
+}
+function busy(text) { return modal('<p>' + esc(text) + '</p>', []); }
+function errBox(e) { closeModal(); modal('<p><b>Fehler</b></p><p>' + esc(e && e.message ? e.message : e) + '</p>'); }
+
+// ---------------------------------------------------------------- Datenbank
+var db;
+function openDB() {
+  return new Promise(function (res, rej) {
+    var r = indexedDB.open('milchbuch', 1);
+    r.onupgradeneeded = function () {
+      var d = r.result;
+      var s = d.createObjectStore('entries', { keyPath: 'id' });
+      s.createIndex('year', 'year');
+      d.createObjectStore('images', { keyPath: 'id' });
+      d.createObjectStore('years', { keyPath: 'year' });
+      d.createObjectStore('meta', { keyPath: 'key' });
+    };
+    r.onsuccess = function () { res(r.result); };
+    r.onerror = function () { rej(r.error); };
+  });
+}
+function p(req) { return new Promise(function (res, rej) { req.onsuccess = function () { res(req.result); }; req.onerror = function () { rej(req.error); }; }); }
+function os(name) { return db.transaction(name, 'readonly').objectStore(name); }
+var DB = {
+  get: function (s, k) { return p(os(s).get(k)); },
+  all: function (s) { return p(os(s).getAll()); },
+  byYear: function (y) { return p(os('entries').index('year').getAll(y)); },
+  // mehrere Schreibvorgänge atomar; resolved erst wenn wirklich gespeichert
+  write: function (stores, fn) {
+    return new Promise(function (res, rej) {
+      var t = db.transaction(stores, 'readwrite');
+      fn(function (s) { return t.objectStore(s); });
+      t.oncomplete = function () { res(); };
+      t.onerror = function () { rej(t.error); };
+      t.onabort = function () { rej(t.error || new Error('Speichern abgebrochen (Speicher voll?)')); };
+    });
+  }
+};
+function getMeta(k) { return DB.get('meta', k).then(function (r) { return r ? r.value : null; }); }
+function setMeta(k, v) { return DB.write(['meta'], function (o) { o('meta').put({ key: k, value: v }); }); }
+
+// ---------------------------------------------------------------- Zustand
+var S = {
+  year: new Date().getFullYear(),
+  years: {},        // year -> {year, closed, closedAt, bal:{}, log:[]}
+  entries: [],      // Buchungen des gewählten Jahres
+  settings: {},
+  filter: '',
+  // Formular
+  edit: null, fType: 'A', fPay: 'bank', fImgs: [], fRemoved: [], fCatTouched: false
+};
+
+function yearRec(y) {
+  if (!S.years[y]) S.years[y] = { year: y, closed: false, bal: {}, log: [] };
+  return S.years[y];
+}
+function isClosed(y) { return !!(S.years[y] && S.years[y].closed); }
+
+async function loadYears() {
+  var ys = await DB.all('years');
+  S.years = {};
+  ys.forEach(function (y) { S.years[y.year] = y; });
+}
+async function loadEntries() {
+  S.entries = await DB.byYear(S.year);
+  S.entries.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.n - a.n; });
+}
+
+// ---------------------------------------------------------------- Berechnungen
+function compute(entries) {
+  var sum = { E: 0, A: 0, PE: 0, PB: 0 }, cat = { E: {}, A: {} }, active = [], noBeleg = 0;
+  entries.forEach(function (e) {
+    if (e.status === 'storno') return;
+    active.push(e);
+    sum[e.type] += e.amount;
+    if (cat[e.type]) cat[e.type][e.category] = (cat[e.type][e.category] || 0) + e.amount;
+    if (!e.images || !e.images.length) noBeleg++;
+  });
+  function ordered(t) {
+    var known = CATS[t].filter(function (c) { return cat[t][c]; });
+    var other = Object.keys(cat[t]).filter(function (c) { return CATS[t].indexOf(c) < 0; });
+    return known.concat(other).map(function (c) { return [c, cat[t][c]]; });
+  }
+  return { sum: sum, catE: ordered('E'), catA: ordered('A'), result: sum.E - sum.A, active: active, noBeleg: noBeleg };
+}
+function balTotals(bal) {
+  var a = 0, pz = 0, any = false;
+  BAL.forEach(function (b) { var v = bal && bal[b[0]]; if (v) { any = true; if (b[2] === 'A') a += v; else pz += v; } });
+  return { a: a, p: pz, ek: a - pz, any: any };
+}
+
+// ---------------------------------------------------------------- Rendering: Liste
+function renderYearSel() {
+  var ys = Object.keys(S.years).map(Number);
+  var cur = new Date().getFullYear();
+  [cur, S.year].forEach(function (y) { if (ys.indexOf(y) < 0) ys.push(y); });
+  ys.sort(function (a, b) { return b - a; });
+  $('#yearSel').innerHTML = ys.map(function (y) {
+    return '<option value="' + y + '"' + (y === S.year ? ' selected' : '') + '>' + y + (isClosed(y) ? ' 🔒' : '') + '</option>';
+  }).join('');
+}
+
+function renderList() {
+  var c = compute(S.entries);
+  $('#sumE').textContent = fmt(c.sum.E);
+  $('#sumA').textContent = fmt(c.sum.A);
+  $('#sumR').textContent = fmt(c.result);
+  $('#sumR').className = c.result < 0 ? 'neg' : 'pos';
+  $('#resLabel').textContent = c.result < 0 ? 'Verlust' : 'Gewinn';
+
+  var f = S.filter.toLowerCase().trim();
+  var rows = S.entries.filter(function (e) {
+    if (!f) return true;
+    return (e.title + ' ' + e.desc + ' ' + nrStr(e) + ' ' + fmt(e.amount) + ' ' + e.category + ' ' + fmtDate(e.date)).toLowerCase().indexOf(f) >= 0;
+  });
+  $('#emptyMsg').hidden = S.entries.length > 0;
+  $('#list').innerHTML = rows.map(function (e) {
+    var t = TYPES[e.type];
+    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : '<div class="th">kein<br>Beleg</div>';
+    return '<li data-id="' + e.id + '" class="' + (e.status === 'storno' ? 'storno' : '') + '">' + th +
+      '<div class="mid"><div class="t">' + esc(e.title) + '</div>' +
+      '<div class="s">' + nrStr(e) + ' · ' + fmtDate(e.date) + ' · ' + esc(t.biz ? e.category : t.label) + (e.status === 'storno' ? ' · storniert' : '') + '</div></div>' +
+      '<div class="amt ' + (t.sign > 0 ? 'pos' : 'neg') + '">' + (t.sign > 0 ? '+' : '−') + fmt(e.amount) + '</div></li>';
+  }).join('');
+  renderBackupBanner();
+}
+
+async function renderBackupBanner() {
+  var last = await getMeta('lastBackup');
+  var lastChange = await getMeta('lastChange');
+  var el = $('#backupBanner');
+  var days = last ? (Date.now() - new Date(last).getTime()) / 864e5 : Infinity;
+  if (lastChange && (!last || lastChange > last) && days > 14) {
+    el.innerHTML = '⚠️ ' + (last ? 'Letztes Backup vor ' + Math.floor(days) + ' Tagen.' : 'Noch kein Backup erstellt.') +
+      ' Die Daten sind nur auf diesem iPhone gespeichert.<button class="btn" id="bannerBackup">Jetzt Backup erstellen</button>';
+    el.hidden = false;
+    $('#bannerBackup').onclick = makeBackup;
+  } else el.hidden = true;
+}
+
+// ---------------------------------------------------------------- Rendering: Abschluss
+function sumTable(c, withPriv) {
+  var h = '<table class="sum">';
+  h += '<tr class="hd"><td>Einnahmen</td><td></td></tr>';
+  c.catE.forEach(function (r) { h += '<tr><td>' + esc(r[0]) + '</td><td class="n">' + fmt(r[1]) + '</td></tr>'; });
+  h += '<tr class="tot"><td>Total Einnahmen</td><td class="n">' + fmt(c.sum.E) + '</td></tr>';
+  h += '<tr class="hd"><td>Ausgaben</td><td></td></tr>';
+  c.catA.forEach(function (r) { h += '<tr><td>' + esc(r[0]) + '</td><td class="n">' + fmt(r[1]) + '</td></tr>'; });
+  h += '<tr class="tot"><td>Total Ausgaben</td><td class="n">' + fmt(c.sum.A) + '</td></tr>';
+  h += '<tr class="tot"><td>' + (c.result < 0 ? 'Verlust' : 'Gewinn') + '</td><td class="n">' + fmt(c.result) + '</td></tr>';
+  if (withPriv) {
+    h += '<tr class="hd"><td>Privat</td><td></td></tr>';
+    h += '<tr><td>Privateinlagen</td><td class="n">' + fmt(c.sum.PE) + '</td></tr>';
+    h += '<tr><td>Privatbezüge</td><td class="n">' + fmt(c.sum.PB) + '</td></tr>';
+  }
+  return h + '</table>';
+}
+
+function renderYear() {
+  var y = S.year, rec = yearRec(y), closed = rec.closed;
+  $('#yTitle').textContent = y;
+  $all('.yNum').forEach(function (e) { e.textContent = y; });
+  $('#yStatus').textContent = closed ? '🔒 Abgeschlossen am ' + fmtDateTime(rec.closedAt) : 'Offen – Buchungen können noch geändert werden.';
+  var c = compute(S.entries);
+  var warn = c.noBeleg ? '<p class="banner">' + c.noBeleg + ' Buchung(en) ohne Beleg. Grundsätzlich braucht jede Buchung einen Beleg (Art. 957a Abs. 3 OR).</p>' : '';
+  $('#ySummary').innerHTML = warn + '<h3>Übersicht ' + y + ' (' + c.active.length + ' Buchungen)</h3>' + sumTable(c, true);
+
+  var prev = S.years[y - 1] && S.years[y - 1].bal;
+  var bal = rec.bal || {};
+  $('#balForm').innerHTML = BAL.map(function (b, i) {
+    var head = (i === 0 ? '<div class="lbl"><b>Aktiven (Guthaben, Werte)</b></div>' : b[2] === 'P' && BAL[i - 1][2] === 'A' ? '<div class="lbl"><b>Passiven (Schulden)</b></div>' : '');
+    return head + '<div class="balrow"><span>' + esc(b[1]) +
+      (prev && prev[b[0]] ? '<small>Vorjahr: ' + fmt(prev[b[0]]) + '</small>' : '') + '</span>' +
+      '<input inputmode="decimal" data-k="' + b[0] + '" value="' + (bal[b[0]] ? fmt(bal[b[0]]) : '') + '" placeholder="0.00"' + (closed ? ' disabled' : '') + '></div>';
+  }).join('') + '<p class="small"><b>Eigenkapital: <span id="ekOut">' + fmt(balTotals(bal).ek) + '</span></b></p>';
+  $('#balSave').disabled = closed;
+
+  $('#closeYear').textContent = closed ? 'Jahr ' + y + ' wieder öffnen' : 'Jahr ' + y + ' abschliessen';
+  $('#closeYear').className = 'btn' + (closed ? ' danger' : '');
+  $('#yLog').innerHTML = (rec.log && rec.log.length) ? '<p>Protokoll:</p><ul class="hist">' + rec.log.map(function (l) { return '<li>' + fmtDateTime(l.at) + ': ' + esc(l.action) + '</li>'; }).join('') + '</ul>' : '';
+}
+
+function readBal() {
+  var bal = {}, bad = null;
+  $all('#balForm input').forEach(function (i) {
+    if (!i.value.trim()) return;
+    var v = parseCHF(i.value);
+    if (isNaN(v)) bad = i; else if (v) bal[i.getAttribute('data-k')] = v;
+  });
+  if (bad) { bad.focus(); throw new Error('Ungültiger Betrag: ' + bad.value); }
+  return bal;
+}
+
+// ---------------------------------------------------------------- Rendering: Einstellungen
+async function renderSettings() {
+  var s = S.settings;
+  $('#sName').value = s.name || ''; $('#sFirma').value = s.firma || ''; $('#sAddr').value = s.addr || ''; $('#sUid').value = s.uid || '';
+  var last = await getMeta('lastBackup');
+  $('#backupInfo').textContent = last ? 'Letztes Backup: ' + fmtDateTime(last) : 'Noch kein Backup erstellt.';
+  if (navigator.storage && navigator.storage.estimate) {
+    try {
+      var est = await navigator.storage.estimate();
+      var pers = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+      $('#storageInfo').textContent = 'Belegt: ' + (est.usage / 1048576).toFixed(1) + ' MB' + (pers ? ' · Speicher geschützt' : '');
+    } catch (e) { /* egal */ }
+  }
+}
+
+// ---------------------------------------------------------------- Navigation
+function show(view) {
+  $all('.view').forEach(function (v) { v.hidden = v.id !== view; });
+  $all('.tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === view); });
+  if (view === 'v-year') renderYear();
+  if (view === 'v-settings') renderSettings();
+  window.scrollTo(0, 0);
+}
+async function refresh() {
+  await loadEntries();
+  renderYearSel();
+  renderList();
+  if (!$('#v-year').hidden) renderYear();
+}
+
+// ---------------------------------------------------------------- Bilder
+function loadImage(file) {
+  return new Promise(function (res, rej) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () { res(img); setTimeout(function () { URL.revokeObjectURL(url); }, 1000); };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Das Bild konnte nicht gelesen werden. Bitte als Foto/JPG wählen.')); };
+    img.src = url;
+  });
+}
+function scaled(img, max, q) {
+  var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  var s = Math.min(1, max / Math.max(w, h));
+  w = Math.round(w * s); h = Math.round(h * s);
+  var c = document.createElement('canvas'); c.width = w; c.height = h;
+  var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', q);
+}
+async function addFiles(files) {
+  for (var i = 0; i < files.length; i++) {
+    var img = await loadImage(files[i]);
+    S.fImgs.push({ id: uid(), data: scaled(img, IMG_MAX, IMG_Q), thumb: scaled(img, THUMB_MAX, THUMB_Q), isNew: true });
+  }
+  renderFormImgs();
+}
+async function viewImage(im) {
+  var data = im.data;
+  if (!data) { var r = await DB.get('images', im.id); data = r && r.data; }
+  if (!data) return;
+  $('#viewerImg').src = data; $('#viewer').hidden = false;
+}
+
+// ---------------------------------------------------------------- Formular
+function locked() { return !!S.edit && (S.edit.status === 'storno' || isClosed(S.edit.year)); }
+
+function setSeg(sel, val) { $all(sel + ' button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-v') === val); }); }
+function fillCats(type, selected) {
+  var list = CATS[type].slice();
+  if (selected && list.indexOf(selected) < 0) list.push(selected);
+  $('#fCat').innerHTML = list.map(function (c) { return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
+}
+function setType(t, keepCat) {
+  S.fType = t; setSeg('#fType', t);
+  $('#fTypeHint').textContent = TYPES[t].hint;
+  if (!keepCat) fillCats(t, CATS[t][0]);
+}
+function renderFormImgs() {
+  var lk = locked();
+  var h = S.fImgs.map(function (im, i) {
+    return '<div class="im"><img src="' + im.thumb + '" data-i="' + i + '" alt="Beleg">' + (lk ? '' : '<button class="x" data-i="' + i + '" aria-label="Entfernen">✕</button>') + '</div>';
+  }).join('');
+  $('#fImgs').innerHTML = h || '<div class="nobel">Noch kein Beleg – Foto aufnehmen oder Bild wählen.</div>';
+}
+
+async function fillTitles() {
+  var seen = {}, opts = [];
+  S.entries.forEach(function (e) { if (!seen[e.title]) { seen[e.title] = 1; opts.push(e.title); } });
+  $('#titles').innerHTML = opts.slice(0, 200).map(function (t) { return '<option value="' + esc(t) + '">'; }).join('');
+}
+
+function openForm(entry, type) {
+  S.edit = entry || null; S.fImgs = []; S.fRemoved = []; S.fCatTouched = !!entry;
+  var lk = locked();
+  $('#fHead').textContent = entry ? 'Beleg ' + nrStr(entry) : 'Neue Buchung';
+  if (entry) {
+    setType(entry.type, true); fillCats(entry.type, entry.category);
+    $('#fAmount').value = fmt(entry.amount);
+    $('#fDate').value = entry.date; $('#fTitle').value = entry.title; $('#fDesc').value = entry.desc || '';
+    S.fPay = entry.pay || 'bank';
+    S.fImgs = (entry.images || []).map(function (id, i) { return { id: id, thumb: (entry.thumbs && entry.thumbs[i]) || entry.thumb, isNew: false }; });
+    $('#fMeta').textContent = 'Erfasst ' + fmtDateTime(entry.created) + (entry.modified ? ' · zuletzt geändert ' + fmtDateTime(entry.modified) : '');
+    var hist = entry.history || [];
+    $('#fHist').innerHTML = hist.length ? 'Änderungsprotokoll:<ul class="hist">' + hist.map(function (h) {
+      return '<li>' + fmtDateTime(h.at) + ': ' + esc(h.changes.join('; ')) + '</li>';
+    }).join('') + '</ul>' : '';
+  } else {
+    setType(type || 'A');
+    $('#fAmount').value = ''; $('#fDate').value = todayISO(); $('#fTitle').value = ''; $('#fDesc').value = '';
+    S.fPay = 'bank'; $('#fMeta').textContent = ''; $('#fHist').innerHTML = '';
+  }
+  setSeg('#fPay', S.fPay);
+  ['#fAmount', '#fDate', '#fTitle', '#fDesc', '#fCat'].forEach(function (s) { $(s).disabled = lk; });
+  $('#fType').classList.toggle('disabled', lk); $('#fPay').classList.toggle('disabled', lk);
+  $('#fCam').hidden = lk; $('#fLib').hidden = lk; $('#fSave').hidden = lk;
+  $('#fStorno').hidden = !entry || lk;
+  $('#fLocked').hidden = !lk;
+  if (lk) $('#fLocked').textContent = entry.status === 'storno' ? 'Diese Buchung wurde am ' + fmtDateTime(entry.stornoAt) + ' storniert.' : 'Das Jahr ' + entry.year + ' ist abgeschlossen – nur Ansicht.';
+  $('#fCancel').textContent = lk ? 'Schliessen' : 'Abbrechen';
+  renderFormImgs(); fillTitles();
+  $('#sheet').hidden = false;
+  $('.sheet-body').scrollTop = 0;
+}
+function closeForm() { $('#sheet').hidden = true; S.edit = null; S.fImgs = []; }
+
+async function nextNr(year) {
+  var all = await DB.byYear(year), max = 0;
+  all.forEach(function (e) { if (e.n > max) max = e.n; });
+  return max + 1;
+}
+
+async function saveForm() {
+  var amount = parseCHF($('#fAmount').value);
+  var date = $('#fDate').value, title = $('#fTitle').value.trim(), desc = $('#fDesc').value.trim(), cat = $('#fCat').value;
+  if (isNaN(amount) || amount <= 0) { toast('Bitte einen gültigen Betrag eingeben'); $('#fAmount').focus(); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Bitte ein Datum wählen'); return; }
+  if (!title) { toast('Bitte einen Titel eingeben'); $('#fTitle').focus(); return; }
+  var year = +date.slice(0, 4);
+  if (isClosed(year)) { toast('Das Jahr ' + year + ' ist abgeschlossen'); return; }
+  if (!S.fImgs.length && !(await confirmBox('Ohne Beleg speichern? Jede Buchung sollte einen Beleg haben – du kannst ihn später ergänzen.', 'Trotzdem speichern'))) return;
+
+  var now = nowISO(), old = S.edit, e;
+  if (old) {
+    e = JSON.parse(JSON.stringify(old));
+    var ch = [];
+    if (old.type !== S.fType) ch.push('Art: ' + TYPES[old.type].label + ' → ' + TYPES[S.fType].label);
+    if (old.amount !== amount) ch.push('Betrag: ' + fmt(old.amount) + ' → ' + fmt(amount));
+    if (old.date !== date) ch.push('Datum: ' + fmtDate(old.date) + ' → ' + fmtDate(date));
+    if (old.title !== title) ch.push('Titel: «' + old.title + '» → «' + title + '»');
+    if ((old.desc || '') !== desc) ch.push('Beschreibung geändert (vorher: «' + (old.desc || '') + '»)');
+    if (old.category !== cat) ch.push('Kategorie: ' + old.category + ' → ' + cat);
+    if ((old.pay || 'bank') !== S.fPay) ch.push('Zahlung: ' + (old.pay === 'kasse' ? 'Bar' : 'Bank') + ' → ' + (S.fPay === 'kasse' ? 'Bar' : 'Bank'));
+    var added = S.fImgs.filter(function (i) { return i.isNew; }).length;
+    if (added) ch.push(added + ' Beleg-Bild(er) hinzugefügt');
+    if (S.fRemoved.length) ch.push(S.fRemoved.length + ' Beleg-Bild(er) entfernt');
+    if (year !== old.year) {
+      e.year = year; e.n = await nextNr(year);
+      ch.push('Belegnummer: ' + nrStr(old) + ' → ' + nrStr(e));
+    }
+    if (!ch.length) { closeForm(); return; }
+    e.history = (old.history || []).concat([{ at: now, changes: ch }]);
+    e.modified = now;
+  } else {
+    e = { id: uid(), year: year, n: await nextNr(year), created: now, history: [], status: 'ok' };
+  }
+  e.type = S.fType; e.amount = amount; e.date = date; e.title = title; e.desc = desc; e.category = cat; e.pay = S.fPay;
+  e.images = S.fImgs.map(function (i) { return i.id; });
+  e.thumbs = S.fImgs.map(function (i) { return i.thumb; });
+  e.thumb = e.thumbs[0] || null;
+
+  var newImgs = S.fImgs.filter(function (i) { return i.isNew; }), removed = S.fRemoved.slice(), rec = yearRec(year);
+  try {
+    await DB.write(['entries', 'images', 'years', 'meta'], function (o) {
+      newImgs.forEach(function (i) { o('images').put({ id: i.id, entryId: e.id, data: i.data }); });
+      removed.forEach(function (id) { o('images').delete(id); });
+      o('entries').put(e);
+      o('years').put(rec);
+      o('meta').put({ key: 'lastChange', value: now });
+    });
+  } catch (err) { errBox(err); return; }
+  closeForm();
+  toast('Gespeichert: ' + nrStr(e) + ' · ' + fmt(amount));
+  if (year !== S.year) { S.year = year; }
+  await refresh();
+}
+
+async function stornoEntry() {
+  var e = S.edit;
+  if (!(await confirmBox('Buchung ' + nrStr(e) + ' stornieren? Sie bleibt zur Nachvollziehbarkeit sichtbar, zählt aber nicht mehr.', 'Stornieren', true))) return;
+  var n = JSON.parse(JSON.stringify(e)), now = nowISO();
+  n.status = 'storno'; n.stornoAt = now; n.modified = now;
+  n.history = (n.history || []).concat([{ at: now, changes: ['Storniert'] }]);
+  await DB.write(['entries', 'meta'], function (o) { o('entries').put(n); o('meta').put({ key: 'lastChange', value: now }); });
+  closeForm(); toast('Storniert'); await refresh();
+}
+
+// ---------------------------------------------------------------- Dateien teilen/speichern
+async function deliverFile(blob, name, label) {
+  // navigator.share braucht einen frischen Tipp → eigener Button nach dem Erzeugen
+  var file = null;
+  try { file = new File([blob], name, { type: blob.type }); } catch (e) { /* alte Browser */ }
+  var canShare = file && navigator.canShare && navigator.canShare({ files: [file] });
+  var url = URL.createObjectURL(blob);
+  var size = blob.size > 1048576 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.ceil(blob.size / 1024) + ' KB';
+  await modal('<p><b>' + esc(label) + ' ist bereit</b><br><span class="small muted">' + esc(name) + ' · ' + size + '</span></p>' +
+    '<p class="small muted">Nach dem Tippen auf «Teilen / Sichern»: <b>«In Dateien sichern»</b> → unter <i>Orte</i> <b>Proton Drive</b> → Ordner <i>Milchbuch</i> → Sichern. Beim nächsten Mal schlägt iOS denselben Ordner vor.</p>', [
+    canShare ? { label: 'Teilen / Sichern …', cls: 'primary', onClick: function (done) {
+      navigator.share({ files: [file], title: name }).then(function () { done(true); }).catch(function (err) { if (err && err.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + err.message); });
+    } } : { label: 'Öffnen / Herunterladen', cls: 'primary', onClick: function () {
+      var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    } },
+    { label: 'Schliessen', value: true }
+  ]);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+}
+
+// ---------------------------------------------------------------- Backup
+async function makeBackup() {
+  busy('Backup wird erstellt …');
+  try {
+    var entries = await DB.all('entries'), years = await DB.all('years'), settings = await getMeta('settings');
+    var parts = ['{"app":"milchbuch","version":1,"exportedAt":' + JSON.stringify(nowISO()) +
+      ',"settings":' + JSON.stringify(settings || {}) + ',"years":' + JSON.stringify(years) + ',"entries":' + JSON.stringify(entries) + ',"images":['];
+    // Bilder einzeln lesen, damit nicht alles auf einmal im Speicher liegt
+    var ids = await p(os('images').getAllKeys());
+    for (var i = 0; i < ids.length; i++) {
+      var im = await DB.get('images', ids[i]);
+      parts.push((i ? ',' : '') + JSON.stringify(im));
+    }
+    parts.push(']}');
+    var blob = new Blob(parts, { type: 'application/json' });
+    var now = nowISO();
+    await setMeta('lastBackup', now);
+    closeModal();
+    await deliverFile(blob, 'milchbuch-backup-' + todayISO() + '.json', 'Backup (' + entries.length + ' Buchungen, ' + ids.length + ' Bilder)');
+    renderBackupBanner(); if (!$('#v-settings').hidden) renderSettings();
+  } catch (e) { errBox(e); }
+}
+function readFileText(file) {
+  return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsText(file); });
+}
+async function importBackup(file) {
+  try {
+    var data = JSON.parse(await readFileText(file));
+    if (data.app !== 'milchbuch') throw new Error('Das ist keine Milchbuch-Backupdatei.');
+    var ok = await confirmBox('Backup vom ' + fmtDateTime(data.exportedAt) + ' einlesen? ' + data.entries.length + ' Buchungen, ' + data.images.length +
+      ' Bilder. Buchungen mit gleicher ID werden durch die Version aus dem Backup ersetzt, alles andere bleibt.', 'Einlesen');
+    if (!ok) return;
+    busy('Backup wird eingelesen …');
+    await DB.write(['entries', 'images', 'years', 'meta'], function (o) {
+      data.images.forEach(function (x) { o('images').put(x); });
+      data.entries.forEach(function (x) { o('entries').put(x); });
+      data.years.forEach(function (x) { o('years').put(x); });
+      if (data.settings && !S.settings.name) o('meta').put({ key: 'settings', value: data.settings });
+    });
+    S.settings = (await getMeta('settings')) || {};
+    await loadYears(); await refresh(); closeModal();
+    toast('Backup eingelesen'); renderSettings();
+  } catch (e) { errBox(e); }
+}
+
+// ---------------------------------------------------------------- CSV
+function csvExport() {
+  var rows = [['Belegnr', 'Datum', 'Art', 'Kategorie', 'Titel', 'Beschreibung', 'Betrag CHF', 'Zahlung', 'Status', 'Anzahl Belegbilder']];
+  S.entries.slice().reverse().forEach(function (e) {
+    rows.push([nrStr(e), fmtDate(e.date), TYPES[e.type].label, e.category, e.title, e.desc || '', (TYPES[e.type].sign < 0 ? '-' : '') + (e.amount / 100).toFixed(2),
+      e.pay === 'kasse' ? 'Bar' : 'Bank', e.status === 'storno' ? 'storniert' : '', (e.images || []).length]);
+  });
+  var csv = '\ufeff' + rows.map(function (r) { return r.map(function (c) { c = String(c); return /[;"\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(';'); }).join('\r\n');
+  deliverFile(new Blob([csv], { type: 'text/csv' }), 'Buchungen_' + S.year + '.csv', 'CSV-Tabelle');
+}
+
+// ---------------------------------------------------------------- PDF
+function loadJsPDF() {
+  if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
+  return new Promise(function (res, rej) {
+    var s = document.createElement('script'); s.src = 'vendor/jspdf.umd.min.js';
+    s.onload = function () { res(window.jspdf.jsPDF); };
+    s.onerror = function () { rej(new Error('PDF-Bibliothek konnte nicht geladen werden.')); };
+    document.head.appendChild(s);
+  });
+}
+// jsPDF-Standardschrift kennt nur WinAnsi-Zeichen → Unbekanntes ersetzen
+function pdfSafe(s) {
+  return String(s == null ? '' : s).replace(/[→]/g, '->').replace(/[«»]/g, '"').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/−/g, '-')
+    .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF€–—…•]/g, '?');
+}
+
+async function buildPdf(archive) {
+  var jsPDF = await loadJsPDF();
+  var y0 = S.year, rec = yearRec(y0), entries = S.entries.slice().reverse(); // chronologisch
+  var c = compute(entries), st = S.settings;
+  var doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  var M = 15, W = 210, H = 297, R = W - M, y = M;
+  var who = [st.name, st.firma].filter(Boolean).join(' · ');
+
+  function font(size, bold) { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); }
+  function txt(s, x, yy, opt) { doc.text(pdfSafe(s), x, yy, opt); }
+  function newPage() { doc.addPage(); y = M; }
+  function need(h, onNew) { if (y + h > H - 16) { newPage(); if (onNew) onNew(); } }
+  function hline(yy, x1, x2) { doc.setDrawColor(150); doc.setLineWidth(0.2); doc.line(x1 || M, yy, x2 || R, yy); }
+  function row(label, amount, o) {
+    o = o || {}; need(6);
+    font(10, o.bold);
+    if (o.lineAbove) { hline(y - 3.8, o.indent ? M + 5 : M); }
+    txt(label, M + (o.indent ? 5 : 0), y);
+    if (amount != null) txt(fmt(amount), R, y, { align: 'right' });
+    y += 5.2;
+  }
+  function h2(s) { need(14); y += 3; font(13, true); txt(s, M, y); y += 2; hline(y); y += 5; }
+
+  // --- Kopf
+  font(18, true); txt('Jahresrechnung ' + y0, M, y + 4); y += 11;
+  font(10);
+  txt('Einnahmen-/Ausgabenrechnung mit Vermögensstand (Art. 957 Abs. 2 OR)', M, y); y += 5;
+  txt('Geschäftsjahr 01.01.' + y0 + ' – 31.12.' + y0, M, y); y += 5;
+  if (who) { font(10, true); txt(who, M, y); y += 5; font(10); }
+  if (st.addr) { st.addr.split(/\n/).forEach(function (l) { txt(l, M, y); y += 4.6; }); }
+  if (st.uid) { txt('UID/MWST: ' + st.uid, M, y); y += 5; }
+  font(9); doc.setTextColor(90);
+  txt('Erstellt am ' + fmtDateTime(nowISO()) + (archive ? ' · Archivfassung mit Belegen' : ' · Fassung für die Steuererklärung'), M, y); y += 4;
+  if (!rec.closed) { doc.setTextColor(180, 0, 0); font(10, true); txt('ENTWURF – Jahr noch nicht abgeschlossen', M, y + 1); y += 5; }
+  else txt('Jahr abgeschlossen am ' + fmtDateTime(rec.closedAt), M, y), y += 4;
+  doc.setTextColor(0);
+
+  // --- Erfolgsrechnung
+  h2('Erfolgsrechnung');
+  font(10, true); row('Einnahmen', null, { bold: true });
+  if (!c.catE.length) row('keine', 0, { indent: true });
+  c.catE.forEach(function (r) { row(r[0], r[1], { indent: true }); });
+  row('Total Einnahmen', c.sum.E, { bold: true, lineAbove: true });
+  y += 2;
+  row('Ausgaben', null, { bold: true });
+  if (!c.catA.length) row('keine', 0, { indent: true });
+  c.catA.forEach(function (r) { row(r[0], r[1], { indent: true }); });
+  row('Total Ausgaben', c.sum.A, { bold: true, lineAbove: true });
+  y += 3;
+  font(11, true); need(8);
+  doc.setLineWidth(0.5); doc.line(M, y - 4, R, y - 4);
+  txt(c.result < 0 ? 'Verlust ' + y0 : 'Gewinn ' + y0, M, y); txt(fmt(c.result), R, y, { align: 'right' }); y += 7;
+
+  // --- Privat
+  h2('Privatverkehr');
+  row('Privateinlagen (privates Geld ins Geschäft)', c.sum.PE);
+  row('Privatbezüge (Geld aus dem Geschäft fürs Private)', c.sum.PB);
+
+  // --- Vermögensstand
+  h2('Vermögensstand');
+  var prevRec = S.years[y0 - 1], prev = prevRec && prevRec.bal, bal = rec.bal || {};
+  var tb = balTotals(bal), tp = balTotals(prev || {});
+  if (!tb.any && !tp.any) { font(10); txt('Kein Vermögensstand erfasst (alle Positionen 0).', M, y); y += 6; }
+  else {
+    var cx1 = R - 35, cx2 = R;
+    font(9, true); txt('Position', M, y); txt('31.12.' + (y0 - 1), cx1, y, { align: 'right' }); txt('31.12.' + y0, cx2, y, { align: 'right' }); y += 5;
+    var brow = function (label, a, b, bold, line) {
+      need(6); font(10, bold); if (line) hline(y - 3.8);
+      txt(label, M, y); txt(prev ? fmt(a) : '–', cx1, y, { align: 'right' }); txt(fmt(b), cx2, y, { align: 'right' }); y += 5.2;
+    };
+    BAL.forEach(function (b, i) {
+      if (i === 0) { font(10, true); txt('Aktiven', M, y); y += 5; }
+      if (b[2] === 'P' && BAL[i - 1][2] === 'A') { brow('Total Aktiven', tp.a, tb.a, true, true); y += 2; font(10, true); txt('Passiven (Schulden)', M, y); y += 5; }
+      brow('   ' + b[1], (prev && prev[b[0]]) || 0, bal[b[0]] || 0);
+    });
+    brow('Total Passiven', tp.p, tb.p, true, true); y += 2;
+    brow('Eigenkapital (Aktiven – Passiven)', tp.ek, tb.ek, true, true);
+  }
+
+  // --- Hinweise + Unterschrift
+  h2('Angaben');
+  font(9);
+  var notes = [
+    'Buchungsmethode: Einnahmen und Ausgaben nach Zahlungseingang/-ausgang (Ist-Methode).',
+    c.active.length + ' gültige Buchungen' + (c.noBeleg ? ', davon ' + c.noBeleg + ' ohne Beleg.' : ', alle mit Beleg.'),
+    'Belege werden gemäss Art. 958f OR während 10 Jahren aufbewahrt.'
+  ];
+  notes.forEach(function (n) { need(5); txt(n, M, y); y += 4.6; });
+  y += 10; need(20);
+  hline(y, M, M + 70); hline(y, R - 70, R); y += 4;
+  txt('Ort, Datum', M, y); txt('Unterschrift', R - 70, y); y += 6;
+
+  // --- Journal
+  newPage();
+  font(13, true); txt('Buchungsjournal ' + y0, M, y); y += 7;
+  var C = { nr: M, d: M + 19, t: M + 39, e: R - 26, a: R };
+  function jHead() {
+    font(8, true); txt('Beleg', C.nr, y); txt('Datum', C.d, y); txt('Titel / Kategorie', C.t, y);
+    txt('Einnahme', C.e, y, { align: 'right' }); txt('Ausgabe', C.a, y, { align: 'right' }); y += 1.5; hline(y); y += 4;
+  }
+  jHead();
+  var biz = entries.filter(function (e) { return TYPES[e.type].biz && (archive || e.status !== 'storno'); });
+  biz.forEach(function (e) {
+    var title = doc.splitTextToSize(pdfSafe(e.title), C.e - 30 - C.t);
+    need(4.2 * title.length + 5, jHead);
+    var sto = e.status === 'storno';
+    if (sto) doc.setTextColor(150);
+    font(9); txt(nrStr(e), C.nr, y); txt(fmtDate(e.date), C.d, y);
+    font(9, true); doc.text(title, C.t, y);
+    font(9); var am = fmt(e.amount) + (sto ? ' (storniert)' : '');
+    txt(am, e.type === 'E' ? C.e : C.a, y, { align: 'right' });
+    y += 4.2 * title.length - 0.6;
+    font(7.5); doc.setTextColor(sto ? 150 : 100); txt(e.category + (e.images && e.images.length ? '' : ' · OHNE BELEG'), C.t, y); doc.setTextColor(0);
+    y += 4.4;
+  });
+  need(8); hline(y - 3); font(9, true);
+  txt('Total', C.t, y); txt(fmt(c.sum.E), C.e, y, { align: 'right' }); txt(fmt(c.sum.A), C.a, y, { align: 'right' }); y += 8;
+
+  var priv = entries.filter(function (e) { return !TYPES[e.type].biz && (archive || e.status !== 'storno'); });
+  if (priv.length) {
+    need(16); font(11, true); txt('Privatverkehr', M, y); y += 6;
+    font(8, true); txt('Beleg', C.nr, y); txt('Datum', C.d, y); txt('Titel', C.t, y); txt('Einlage', C.e, y, { align: 'right' }); txt('Bezug', C.a, y, { align: 'right' }); y += 1.5; hline(y); y += 4;
+    priv.forEach(function (e) {
+      need(6); var sto = e.status === 'storno'; if (sto) doc.setTextColor(150);
+      font(9); txt(nrStr(e), C.nr, y); txt(fmtDate(e.date), C.d, y);
+      txt(doc.splitTextToSize(pdfSafe(e.title), C.e - 30 - C.t)[0], C.t, y);
+      txt(fmt(e.amount) + (sto ? ' (storniert)' : ''), e.type === 'PE' ? C.e : C.a, y, { align: 'right' }); doc.setTextColor(0); y += 5;
+    });
+  }
+
+  // --- Belege (nur Archiv)
+  if (archive) {
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i], imgs = e.images || [];
+      $('#modalBox p').textContent = 'Belege werden eingefügt … ' + (i + 1) + ' / ' + entries.length;
+      newPage();
+      var t = TYPES[e.type];
+      font(14, true); txt('Beleg ' + nrStr(e) + (e.status === 'storno' ? '  (STORNIERT)' : ''), M, y);
+      txt((t.sign > 0 ? '+ ' : '- ') + 'CHF ' + fmt(e.amount), R, y, { align: 'right' }); y += 7;
+      font(10, true); doc.splitTextToSize(pdfSafe(e.title), R - M).forEach(function (l) { doc.text(l, M, y); y += 5; });
+      font(9);
+      txt(t.label + ' · ' + e.category + ' · ' + fmtDate(e.date) + ' · ' + (e.pay === 'kasse' ? 'bar' : 'Bank/Karte'), M, y); y += 4.6;
+      if (e.desc) doc.splitTextToSize(pdfSafe(e.desc), R - M).forEach(function (l) { doc.text(l, M, y); y += 4.4; });
+      doc.setTextColor(100); font(8);
+      txt('Erfasst ' + fmtDateTime(e.created) + (e.modified ? ' · geändert ' + fmtDateTime(e.modified) : ''), M, y); y += 4;
+      (e.history || []).forEach(function (h) {
+        doc.splitTextToSize(pdfSafe(fmtDateTime(h.at) + ': ' + h.changes.join('; ')), R - M).forEach(function (l) { if (y < 80) { doc.text(l, M, y); y += 3.6; } });
+      });
+      doc.setTextColor(0); y += 2; hline(y); y += 4;
+      if (!imgs.length) { font(11, true); doc.setTextColor(180, 0, 0); txt('Kein Beleg vorhanden.', M, y + 4); doc.setTextColor(0); continue; }
+      for (var k = 0; k < imgs.length; k++) {
+        var rimg = await DB.get('images', imgs[k]);
+        if (!rimg) continue;
+        if (k > 0) { newPage(); font(10, true); txt('Beleg ' + nrStr(e) + ' – Bild ' + (k + 1) + ' von ' + imgs.length, M, y); y += 6; }
+        var pr = doc.getImageProperties(rimg.data);
+        var aw = R - M, ah = H - 14 - y, s = Math.min(aw / pr.width, ah / pr.height);
+        var w = pr.width * s, h = pr.height * s;
+        doc.addImage(rimg.data, 'JPEG', M + (aw - w) / 2, y, w, h, 'img' + imgs[k], 'NONE');
+      }
+    }
+  }
+
+  // --- Fusszeile
+  var n = doc.getNumberOfPages();
+  for (var pg = 1; pg <= n; pg++) {
+    doc.setPage(pg); font(8); doc.setTextColor(120);
+    txt((who ? who + ' · ' : '') + 'Jahresrechnung ' + y0 + (rec.closed ? '' : ' (Entwurf)'), M, H - 8);
+    txt('Seite ' + pg + ' / ' + n, R, H - 8, { align: 'right' });
+    doc.setTextColor(0);
+  }
+  return doc.output('blob');
+}
+
+async function exportPdf(archive) {
+  busy(archive ? 'Archiv-PDF wird erstellt …' : 'PDF wird erstellt …');
+  try {
+    var blob = await buildPdf(archive);
+    closeModal();
+    await deliverFile(blob, 'Jahresrechnung_' + S.year + (archive ? '_Archiv' : '_Steuer') + '.pdf', archive ? 'Archiv-PDF' : 'Steuer-PDF');
+  } catch (e) { errBox(e); }
+}
+
+// ---------------------------------------------------------------- Jahr abschliessen
+async function toggleClose() {
+  var y = S.year, rec = yearRec(y), now = nowISO();
+  if (!rec.closed) {
+    if (!(await confirmBox('Jahr ' + y + ' abschliessen? Danach können Buchungen und Vermögensstand nicht mehr geändert werden. Erstelle danach das Archiv-PDF und ein Backup.', 'Abschliessen'))) return;
+    try { rec.bal = readBal(); } catch (e) { errBox(e); return; }
+    rec.closed = true; rec.closedAt = now;
+    rec.log = (rec.log || []).concat([{ at: now, action: 'Jahr abgeschlossen' }]);
+  } else {
+    var why = window.prompt('Grund für das Wiedereröffnen (wird protokolliert):');
+    if (!why) return;
+    rec.closed = false;
+    rec.log = (rec.log || []).concat([{ at: now, action: 'Wieder geöffnet – Grund: ' + why }]);
+  }
+  await DB.write(['years', 'meta'], function (o) { o('years').put(rec); o('meta').put({ key: 'lastChange', value: now }); });
+  renderYearSel(); renderYear();
+}
+
+// ---------------------------------------------------------------- Events
+function bind() {
+  $all('.tabs button').forEach(function (b) { b.onclick = function () { show(b.getAttribute('data-view')); }; });
+  $('#yearSel').onchange = function () { S.year = +this.value; refresh(); };
+  $('#search').oninput = function () { S.filter = this.value; renderList(); };
+  $('#list').onclick = function (ev) {
+    var li = ev.target.closest('li'); if (!li) return;
+    var e = S.entries.filter(function (x) { return x.id === li.getAttribute('data-id'); })[0];
+    if (e) openForm(e);
+  };
+  $('#newA').onclick = function () { openForm(null, 'A'); };
+  $('#newE').onclick = function () { openForm(null, 'E'); };
+  // Schnellerfassung: Kamera sofort öffnen, danach Formular
+  $('#quickPhoto').onclick = function () { S.quick = true; $('#camInput').click(); };
+
+  $('#fType').onclick = function (ev) {
+    var b = ev.target.closest('button'); if (!b || locked()) return;
+    setType(b.getAttribute('data-v'));
+  };
+  $('#fPay').onclick = function (ev) {
+    var b = ev.target.closest('button'); if (!b || locked()) return;
+    S.fPay = b.getAttribute('data-v'); setSeg('#fPay', S.fPay);
+  };
+  $('#fCat').onchange = function () { S.fCatTouched = true; };
+  // Bekannter Titel → Kategorie & Zahlungsart vom letzten Mal übernehmen
+  $('#fTitle').onchange = function () {
+    if (S.fCatTouched) return;
+    var t = this.value.trim().toLowerCase();
+    var prev = S.entries.filter(function (e) { return e.title.toLowerCase() === t && e.status !== 'storno'; })[0];
+    if (prev) { setType(prev.type, true); fillCats(prev.type, prev.category); S.fPay = prev.pay || 'bank'; setSeg('#fPay', S.fPay); }
+  };
+  $('#fCam').onclick = function () { $('#camInput').click(); };
+  $('#fLib').onclick = function () { $('#libInput').click(); };
+  function onFiles() {
+    var files = Array.prototype.slice.call(this.files || []); this.value = '';
+    if (!files.length) { S.quick = false; return; }
+    if (S.quick) { S.quick = false; openForm(null, 'A'); }
+    addFiles(files).catch(errBox);
+  }
+  $('#camInput').onchange = onFiles;
+  $('#libInput').onchange = onFiles;
+  $('#fImgs').onclick = function (ev) {
+    var i = ev.target.getAttribute('data-i'); if (i == null) return;
+    var im = S.fImgs[+i];
+    if (ev.target.classList.contains('x')) {
+      if (!im.isNew) S.fRemoved.push(im.id);
+      S.fImgs.splice(+i, 1); renderFormImgs();
+    } else viewImage(im);
+  };
+  $('#viewer').onclick = function () { $('#viewer').hidden = true; $('#viewerImg').src = ''; };
+  $('#fCancel').onclick = closeForm;
+  $('#fSave').onclick = function () { saveForm().catch(errBox); };
+  $('#fStorno').onclick = function () { stornoEntry().catch(errBox); };
+
+  $('#balForm').oninput = function () { try { $('#ekOut').textContent = fmt(balTotals(readBal()).ek); } catch (e) { /* tippt noch */ } };
+  $('#balSave').onclick = async function () {
+    try {
+      var rec = yearRec(S.year); rec.bal = readBal();
+      await DB.write(['years', 'meta'], function (o) { o('years').put(rec); o('meta').put({ key: 'lastChange', value: nowISO() }); });
+      toast('Vermögensstand gespeichert'); renderYear();
+    } catch (e) { errBox(e); }
+  };
+  $('#pdfTax').onclick = function () { exportPdf(false); };
+  $('#pdfArchive').onclick = function () { exportPdf(true); };
+  $('#csvExport').onclick = csvExport;
+  $('#closeYear').onclick = function () { toggleClose().catch(errBox); };
+
+  $('#sSave').onclick = async function () {
+    S.settings = { name: $('#sName').value.trim(), firma: $('#sFirma').value.trim(), addr: $('#sAddr').value.trim(), uid: $('#sUid').value.trim() };
+    await setMeta('settings', S.settings); toast('Gespeichert');
+  };
+  $('#backupBtn').onclick = makeBackup;
+  $('#importBtn').onclick = function () { $('#importFile').click(); };
+  $('#importFile').onchange = function () { var f = this.files[0]; this.value = ''; if (f) importBackup(f); };
+}
+
+// ---------------------------------------------------------------- Start
+(async function init() {
+  try {
+    if (!window.indexedDB) throw new Error('Dieser Browser unterstützt keine lokale Datenbank.');
+    db = await openDB();
+    S.settings = (await getMeta('settings')) || {};
+    await loadYears();
+    bind();
+    await refresh();
+    // Safari: Speicher als «dauerhaft» markieren, damit er nicht automatisch gelöscht wird
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  } catch (e) { errBox(e); }
+})();
