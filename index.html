@@ -32,11 +32,18 @@
     </div>
     <div class="actions">
       <button class="btn primary big" id="quickPhoto">📷 Beleg fotografieren</button>
+      <button class="btn" id="quickOpen">🧾 Rechnung erhalten – noch nicht bezahlt</button>
       <div class="row2">
         <button class="btn" id="newA">− Ausgabe</button>
         <button class="btn" id="newE">+ Einnahme</button>
       </div>
     </div>
+    <div class="box" id="openBox" hidden>
+      <h3>Offene Rechnungen</h3>
+      <ul id="openList" class="list"></ul>
+      <p class="small muted" id="openSum"></p>
+    </div>
+    <h3 class="listhead">Buchungen <span class="yNum"></span></h3>
     <input type="search" id="search" placeholder="Suchen (Titel, Nr., Betrag …)" autocomplete="off">
     <ul id="list" class="list"></ul>
     <p id="emptyMsg" class="muted center" hidden>Noch keine Buchungen in diesem Jahr.</p>
@@ -118,7 +125,15 @@
       <button data-v="PE">Privat-<br>einlage</button>
       <button data-v="PB">Privat-<br>bezug</button>
     </div>
+    <div id="fStatusWrap">
+      <div class="lbl">Status</div>
+      <div class="seg" id="fStatus">
+        <button data-v="paid">Bezahlt</button>
+        <button data-v="open">Noch offen</button>
+      </div>
+    </div>
     <p class="muted small" id="fTypeHint"></p>
+    <button class="btn primary" id="fPayNow" hidden>Als bezahlt markieren …</button>
 
     <div class="imgs" id="fImgs"></div>
     <div class="row2">
@@ -127,11 +142,12 @@
     </div>
 
     <label>Betrag CHF<input id="fAmount" inputmode="decimal" placeholder="0.00" autocomplete="off" class="amount"></label>
-    <label>Datum (Zahlung)<input id="fDate" type="date"></label>
+    <label><span id="fDateLbl">Datum (Zahlung)</span><input id="fDate" type="date"></label>
+    <label id="fDueWrap" hidden>Zahlbar bis (optional)<input id="fDue" type="date"></label>
     <label>Titel<input id="fTitle" list="titles" placeholder="z.B. Migros, Swisscom, Kunde Muster" autocomplete="off"></label>
     <datalist id="titles"></datalist>
     <label>Kategorie<select id="fCat"></select></label>
-    <div class="lbl">Bezahlt über</div>
+    <div class="lbl" id="fPayLbl">Bezahlt über</div>
     <div class="seg" id="fPay">
       <button data-v="bank">Bank / Karte / Twint</button>
       <button data-v="kasse">Bar</button>

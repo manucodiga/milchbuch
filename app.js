@@ -44,7 +44,7 @@ function fmtDate(iso) { if (!iso) return ''; var p = iso.slice(0, 10).split('-')
 function fmtDateTime(iso) { var d = new Date(iso); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-function nrStr(e) { return e.year + '-' + ('00' + e.n).slice(-3); }
+function nrStr(e) { return e.n ? e.year + '-' + ('00' + e.n).slice(-3) : 'offen'; }
 
 // Beträge werden als ganze Rappen gespeichert (keine Rundungsfehler).
 function parseCHF(s) {
@@ -97,14 +97,18 @@ function errBox(e) { closeModal(); modal('<p><b>Fehler</b></p><p>' + esc(e && e.
 var db;
 function openDB() {
   return new Promise(function (res, rej) {
-    var r = indexedDB.open('milchbuch', 1);
-    r.onupgradeneeded = function () {
-      var d = r.result;
-      var s = d.createObjectStore('entries', { keyPath: 'id' });
-      s.createIndex('year', 'year');
-      d.createObjectStore('images', { keyPath: 'id' });
-      d.createObjectStore('years', { keyPath: 'year' });
-      d.createObjectStore('meta', { keyPath: 'key' });
+    var r = indexedDB.open('milchbuch', 2);
+    r.onupgradeneeded = function (ev) {
+      var d = r.result, old = ev.oldVersion;
+      if (old < 1) {
+        var s = d.createObjectStore('entries', { keyPath: 'id' });
+        s.createIndex('year', 'year');
+        d.createObjectStore('images', { keyPath: 'id' });
+        d.createObjectStore('years', { keyPath: 'year' });
+        d.createObjectStore('meta', { keyPath: 'key' });
+      }
+      // v2: offene Rechnungen (status 'open', ohne Jahr/Belegnummer bis zur Zahlung)
+      if (old < 2) r.transaction.objectStore('entries').createIndex('status', 'status');
     };
     r.onsuccess = function () { res(r.result); };
     r.onerror = function () { rej(r.error); };
@@ -116,6 +120,7 @@ var DB = {
   get: function (s, k) { return p(os(s).get(k)); },
   all: function (s) { return p(os(s).getAll()); },
   byYear: function (y) { return p(os('entries').index('year').getAll(y)); },
+  openItems: function () { return p(os('entries').index('status').getAll('open')); },
   // mehrere Schreibvorgänge atomar; resolved erst wenn wirklich gespeichert
   write: function (stores, fn) {
     return new Promise(function (res, rej) {
@@ -135,10 +140,11 @@ var S = {
   year: new Date().getFullYear(),
   years: {},        // year -> {year, closed, closedAt, bal:{}, log:[]}
   entries: [],      // Buchungen des gewählten Jahres
+  open: [],         // offene (unbezahlte) Rechnungen, alle Jahre
   settings: {},
   filter: '',
   // Formular
-  edit: null, fType: 'A', fPay: 'bank', fImgs: [], fRemoved: [], fCatTouched: false
+  edit: null, fType: 'A', fStatus: 'paid', fPay: 'bank', fImgs: [], fRemoved: [], fCatTouched: false
 };
 
 function yearRec(y) {
@@ -153,6 +159,8 @@ async function loadYears() {
   ys.forEach(function (y) { S.years[y.year] = y; });
 }
 async function loadEntries() {
+  S.open = await DB.openItems();
+  S.open.sort(function (a, b) { var x = a.inv.due || a.inv.date, y = b.inv.due || b.inv.date; return x < y ? -1 : x > y ? 1 : 0; });
   S.entries = await DB.byYear(S.year);
   S.entries.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.n - a.n; });
 }
@@ -193,6 +201,7 @@ function renderYearSel() {
 
 function renderList() {
   var c = compute(S.entries);
+  $all('.yNum').forEach(function (x) { x.textContent = S.year; });
   $('#sumE').textContent = fmt(c.sum.E);
   $('#sumA').textContent = fmt(c.sum.A);
   $('#sumR').textContent = fmt(c.result);
@@ -213,7 +222,28 @@ function renderList() {
       '<div class="s">' + nrStr(e) + ' · ' + fmtDate(e.date) + ' · ' + esc(t.biz ? e.category : t.label) + (e.status === 'storno' ? ' · storniert' : '') + '</div></div>' +
       '<div class="amt ' + (t.sign > 0 ? 'pos' : 'neg') + '">' + (t.sign > 0 ? '+' : '−') + fmt(e.amount) + '</div></li>';
   }).join('');
+  renderOpen();
   renderBackupBanner();
+}
+
+function renderOpen() {
+  var today = todayISO(), sum = { A: 0, E: 0 };
+  $('#openBox').hidden = !S.open.length;
+  $('#openList').innerHTML = S.open.map(function (e) {
+    sum[e.type] += e.amount;
+    var over = e.inv.due && e.inv.due < today;
+    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : '<div class="th">kein<br>Beleg</div>';
+    var paidPart = (e.inv.payments || []).length ? ' · Teilzahlung(en)' : '';
+    return '<li data-id="' + e.id + '">' + th + '<div class="mid"><div class="t">' + esc(e.title) + '</div>' +
+      '<div class="s' + (over ? ' due' : '') + '">' + (e.type === 'E' ? 'Kunde · ' : '') + 'Rg. ' + fmtDate(e.inv.date) +
+      (e.inv.due ? (over ? ' · überfällig seit ' : ' · fällig ') + fmtDate(e.inv.due) : '') + paidPart + '</div></div>' +
+      '<div class="amt ' + (e.type === 'E' ? 'pos' : 'neg') + '">' + fmt(e.amount) + '</div>' +
+      '<button class="paybtn" data-pay="' + e.id + '">' + (e.type === 'E' ? 'Erhalten' : 'Bezahlt') + '</button></li>';
+  }).join('');
+  var parts = [];
+  if (sum.A) parts.push('Zu bezahlen: <b>' + fmt(sum.A) + '</b>');
+  if (sum.E) parts.push('Von Kunden ausstehend: <b>' + fmt(sum.E) + '</b>');
+  $('#openSum').innerHTML = parts.join(' · ') + '<br>Zählen erst als Ausgabe/Einnahme, wenn bezahlt.';
 }
 
 async function renderBackupBanner() {
@@ -265,10 +295,27 @@ function renderYear() {
       '<input inputmode="decimal" data-k="' + b[0] + '" value="' + (bal[b[0]] ? fmt(bal[b[0]]) : '') + '" placeholder="0.00"' + (closed ? ' disabled' : '') + '></div>';
   }).join('') + '<p class="small"><b>Eigenkapital: <span id="ekOut">' + fmt(balTotals(bal).ek) + '</span></b></p>';
   $('#balSave').disabled = closed;
+  fillOpenBal(y, closed).catch(function () {});
 
   $('#closeYear').textContent = closed ? 'Jahr ' + y + ' wieder öffnen' : 'Jahr ' + y + ' abschliessen';
   $('#closeYear').className = 'btn' + (closed ? ' danger' : '');
   $('#yLog').innerHTML = (rec.log && rec.log.length) ? '<p>Protokoll:</p><ul class="hist">' + rec.log.map(function (l) { return '<li>' + fmtDateTime(l.at) + ': ' + esc(l.action) + '</li>'; }).join('') + '</ul>' : '';
+}
+
+// Offene Rechnungen per 31.12. als Vorschlag für Kreditoren/Debitoren
+async function fillOpenBal(y, closed) {
+  var oa = openAt(await DB.all('entries'), y + '-12-31');
+  [['kreditoren', oa.A], ['debitoren', oa.E]].forEach(function (x) {
+    var inp = $('#balForm input[data-k=' + x[0] + ']'); if (!inp) return;
+    var span = inp.parentNode.querySelector('span');
+    var old = span.querySelector('.auto'); if (old) old.remove();
+    if (!x[1]) return;
+    var sm = document.createElement('small'); sm.className = 'auto';
+    sm.textContent = 'Laut offenen Rechnungen: ' + fmt(x[1]);
+    span.appendChild(sm);
+    if (!closed && !inp.value.trim()) { inp.value = fmt(x[1]); sm.textContent += ' (eingesetzt – speichern nicht vergessen)'; }
+  });
+  try { $('#ekOut').textContent = fmt(balTotals(readBal()).ek); } catch (e) { /* egal */ }
 }
 
 function readBal() {
@@ -344,7 +391,8 @@ async function viewImage(im) {
 }
 
 // ---------------------------------------------------------------- Formular
-function locked() { return !!S.edit && (S.edit.status === 'storno' || isClosed(S.edit.year)); }
+function locked() { return !!S.edit && (S.edit.status === 'storno' || (S.edit.status !== 'open' && isClosed(S.edit.year))); }
+function isOpenForm() { return S.fStatus === 'open' && TYPES[S.fType].biz; }
 
 function setSeg(sel, val) { $all(sel + ' button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-v') === val); }); }
 function fillCats(type, selected) {
@@ -354,8 +402,28 @@ function fillCats(type, selected) {
 }
 function setType(t, keepCat) {
   S.fType = t; setSeg('#fType', t);
-  $('#fTypeHint').textContent = TYPES[t].hint;
+  if (!TYPES[t].biz) S.fStatus = 'paid';
   if (!keepCat) fillCats(t, CATS[t][0]);
+  updateStatusUI();
+}
+function setStatus(st) { S.fStatus = st; updateStatusUI(); }
+// Zeigt/versteckt die Felder je nach «bezahlt» oder «noch offen»
+function updateStatusUI() {
+  var open = isOpenForm(), e = S.edit, isNew = !e;
+  setSeg('#fStatus', S.fStatus);
+  // Status wählbar nur bei neuen Geschäftsbuchungen; offene Rechnungen werden über «Als bezahlt markieren» bezahlt
+  $('#fStatusWrap').hidden = !isNew || !TYPES[S.fType].biz;
+  $('#fPayNow').hidden = !(e && e.status === 'open');
+  $('#fPayNow').textContent = S.fType === 'E' ? 'Zahlung erhalten …' : 'Als bezahlt markieren …';
+  $('#fDateLbl').textContent = open ? 'Rechnungsdatum' : 'Datum (Zahlung)';
+  $('#fDueWrap').hidden = !open;
+  $('#fPayLbl').hidden = open; $('#fPay').hidden = open;
+  var hint = TYPES[S.fType].hint;
+  if (open) hint = S.fType === 'E'
+    ? 'Rechnung an einen Kunden gestellt, Geld aber noch nicht erhalten. Zählt erst als Einnahme, wenn du die Zahlung erfasst.'
+    : 'Rechnung erhalten, aber noch nicht bezahlt. Zählt erst als Ausgabe, wenn du sie als bezahlt markierst. Teilzahlungen sind möglich.';
+  $('#fTypeHint').textContent = hint;
+  $('#fHead').textContent = e ? (e.status === 'open' ? 'Offene Rechnung' : 'Beleg ' + nrStr(e)) : (open ? 'Offene Rechnung erfassen' : 'Neue Buchung');
 }
 function renderFormImgs() {
   var lk = locked();
@@ -367,38 +435,52 @@ function renderFormImgs() {
 
 async function fillTitles() {
   var seen = {}, opts = [];
-  S.entries.forEach(function (e) { if (!seen[e.title]) { seen[e.title] = 1; opts.push(e.title); } });
+  S.entries.concat(S.open).forEach(function (e) { if (!seen[e.title]) { seen[e.title] = 1; opts.push(e.title); } });
   $('#titles').innerHTML = opts.slice(0, 200).map(function (t) { return '<option value="' + esc(t) + '">'; }).join('');
 }
 
-function openForm(entry, type) {
+function invInfo(e) {
+  if (!e.inv) return '';
+  var s = 'Rechnung vom ' + fmtDate(e.inv.date) + ' über ' + fmt(e.inv.amount) + (e.inv.due ? ', zahlbar bis ' + fmtDate(e.inv.due) : '');
+  var pays = e.inv.payments || [];
+  if (pays.length) s += '. Zahlungen: ' + pays.map(function (p) { return fmtDate(p.date) + ' ' + fmt(p.amount) + ' (' + p.nr + ')'; }).join(', ');
+  return s + '.';
+}
+
+function openForm(entry, type, status) {
   S.edit = entry || null; S.fImgs = []; S.fRemoved = []; S.fCatTouched = !!entry;
   var lk = locked();
-  $('#fHead').textContent = entry ? 'Beleg ' + nrStr(entry) : 'Neue Buchung';
   if (entry) {
+    S.fStatus = entry.status === 'open' ? 'open' : 'paid';
     setType(entry.type, true); fillCats(entry.type, entry.category);
     $('#fAmount').value = fmt(entry.amount);
-    $('#fDate').value = entry.date; $('#fTitle').value = entry.title; $('#fDesc').value = entry.desc || '';
+    $('#fDate').value = entry.status === 'open' ? entry.inv.date : entry.date;
+    $('#fDue').value = (entry.inv && entry.inv.due) || '';
+    $('#fTitle').value = entry.title; $('#fDesc').value = entry.desc || '';
     S.fPay = entry.pay || 'bank';
     S.fImgs = (entry.images || []).map(function (id, i) { return { id: id, thumb: (entry.thumbs && entry.thumbs[i]) || entry.thumb, isNew: false }; });
-    $('#fMeta').textContent = 'Erfasst ' + fmtDateTime(entry.created) + (entry.modified ? ' · zuletzt geändert ' + fmtDateTime(entry.modified) : '');
+    $('#fMeta').textContent = 'Erfasst ' + fmtDateTime(entry.created) + (entry.modified ? ' · zuletzt geändert ' + fmtDateTime(entry.modified) : '') +
+      (entry.inv ? ' · ' + invInfo(entry) : '');
     var hist = entry.history || [];
     $('#fHist').innerHTML = hist.length ? 'Änderungsprotokoll:<ul class="hist">' + hist.map(function (h) {
       return '<li>' + fmtDateTime(h.at) + ': ' + esc(h.changes.join('; ')) + '</li>';
     }).join('') + '</ul>' : '';
   } else {
+    S.fStatus = status || 'paid';
     setType(type || 'A');
-    $('#fAmount').value = ''; $('#fDate').value = todayISO(); $('#fTitle').value = ''; $('#fDesc').value = '';
+    $('#fAmount').value = ''; $('#fDate').value = todayISO(); $('#fDue').value = ''; $('#fTitle').value = ''; $('#fDesc').value = '';
     S.fPay = 'bank'; $('#fMeta').textContent = ''; $('#fHist').innerHTML = '';
   }
   setSeg('#fPay', S.fPay);
-  ['#fAmount', '#fDate', '#fTitle', '#fDesc', '#fCat'].forEach(function (s) { $(s).disabled = lk; });
-  $('#fType').classList.toggle('disabled', lk); $('#fPay').classList.toggle('disabled', lk);
+  ['#fAmount', '#fDate', '#fDue', '#fTitle', '#fDesc', '#fCat'].forEach(function (s) { $(s).disabled = lk; });
+  $('#fType').classList.toggle('disabled', lk || (!!entry && entry.status === 'open'));
+  $('#fPay').classList.toggle('disabled', lk);
   $('#fCam').hidden = lk; $('#fLib').hidden = lk; $('#fSave').hidden = lk;
   $('#fStorno').hidden = !entry || lk;
   $('#fLocked').hidden = !lk;
   if (lk) $('#fLocked').textContent = entry.status === 'storno' ? 'Diese Buchung wurde am ' + fmtDateTime(entry.stornoAt) + ' storniert.' : 'Das Jahr ' + entry.year + ' ist abgeschlossen – nur Ansicht.';
   $('#fCancel').textContent = lk ? 'Schliessen' : 'Abbrechen';
+  if (lk) $('#fPayNow').hidden = true;
   renderFormImgs(); fillTitles();
   $('#sheet').hidden = false;
   $('.sheet-body').scrollTop = 0;
@@ -413,67 +495,139 @@ async function nextNr(year) {
 
 async function saveForm() {
   var amount = parseCHF($('#fAmount').value);
-  var date = $('#fDate').value, title = $('#fTitle').value.trim(), desc = $('#fDesc').value.trim(), cat = $('#fCat').value;
+  var date = $('#fDate').value, due = $('#fDue').value, title = $('#fTitle').value.trim(), desc = $('#fDesc').value.trim(), cat = $('#fCat').value;
+  var open = isOpenForm();
   if (isNaN(amount) || amount <= 0) { toast('Bitte einen gültigen Betrag eingeben'); $('#fAmount').focus(); return; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Bitte ein Datum wählen'); return; }
   if (!title) { toast('Bitte einen Titel eingeben'); $('#fTitle').focus(); return; }
-  var year = +date.slice(0, 4);
-  if (isClosed(year)) { toast('Das Jahr ' + year + ' ist abgeschlossen'); return; }
+  var year = open ? null : +date.slice(0, 4);
+  if (!open && isClosed(year)) { toast('Das Jahr ' + year + ' ist abgeschlossen'); return; }
   if (!S.fImgs.length && !(await confirmBox('Ohne Beleg speichern? Jede Buchung sollte einen Beleg haben – du kannst ihn später ergänzen.', 'Trotzdem speichern'))) return;
 
   var now = nowISO(), old = S.edit, e;
   if (old) {
     e = JSON.parse(JSON.stringify(old));
-    var ch = [];
+    var ch = [], oldDate = old.status === 'open' ? old.inv.date : old.date;
     if (old.type !== S.fType) ch.push('Art: ' + TYPES[old.type].label + ' → ' + TYPES[S.fType].label);
-    if (old.amount !== amount) ch.push('Betrag: ' + fmt(old.amount) + ' → ' + fmt(amount));
-    if (old.date !== date) ch.push('Datum: ' + fmtDate(old.date) + ' → ' + fmtDate(date));
+    if (old.amount !== amount) ch.push((open ? 'Offener Betrag: ' : 'Betrag: ') + fmt(old.amount) + ' → ' + fmt(amount));
+    if (oldDate !== date) ch.push((open ? 'Rechnungsdatum: ' : 'Datum: ') + fmtDate(oldDate) + ' → ' + fmtDate(date));
+    if (open && ((old.inv.due || '') !== due)) ch.push('Zahlbar bis: ' + (old.inv.due ? fmtDate(old.inv.due) : '–') + ' → ' + (due ? fmtDate(due) : '–'));
     if (old.title !== title) ch.push('Titel: «' + old.title + '» → «' + title + '»');
     if ((old.desc || '') !== desc) ch.push('Beschreibung geändert (vorher: «' + (old.desc || '') + '»)');
     if (old.category !== cat) ch.push('Kategorie: ' + old.category + ' → ' + cat);
-    if ((old.pay || 'bank') !== S.fPay) ch.push('Zahlung: ' + (old.pay === 'kasse' ? 'Bar' : 'Bank') + ' → ' + (S.fPay === 'kasse' ? 'Bar' : 'Bank'));
+    if (!open && (old.pay || 'bank') !== S.fPay) ch.push('Zahlung: ' + (old.pay === 'kasse' ? 'Bar' : 'Bank') + ' → ' + (S.fPay === 'kasse' ? 'Bar' : 'Bank'));
     var added = S.fImgs.filter(function (i) { return i.isNew; }).length;
     if (added) ch.push(added + ' Beleg-Bild(er) hinzugefügt');
     if (S.fRemoved.length) ch.push(S.fRemoved.length + ' Beleg-Bild(er) entfernt');
-    if (year !== old.year) {
+    if (!open && year !== old.year) {
       e.year = year; e.n = await nextNr(year);
       ch.push('Belegnummer: ' + nrStr(old) + ' → ' + nrStr(e));
     }
     if (!ch.length) { closeForm(); return; }
+    if (open) { e.inv.amount += amount - old.amount; e.inv.date = date; e.inv.due = due || null; }
     e.history = (old.history || []).concat([{ at: now, changes: ch }]);
     e.modified = now;
+  } else if (open) {
+    e = { id: uid(), created: now, history: [], status: 'open', inv: { date: date, due: due || null, amount: amount, payments: [] } };
   } else {
     e = { id: uid(), year: year, n: await nextNr(year), created: now, history: [], status: 'ok' };
   }
-  e.type = S.fType; e.amount = amount; e.date = date; e.title = title; e.desc = desc; e.category = cat; e.pay = S.fPay;
+  e.type = S.fType; e.amount = amount; e.date = date; e.title = title; e.desc = desc; e.category = cat;
+  if (!open) e.pay = S.fPay;
   e.images = S.fImgs.map(function (i) { return i.id; });
   e.thumbs = S.fImgs.map(function (i) { return i.thumb; });
   e.thumb = e.thumbs[0] || null;
 
-  var newImgs = S.fImgs.filter(function (i) { return i.isNew; }), removed = S.fRemoved.slice(), rec = yearRec(year);
+  var newImgs = S.fImgs.filter(function (i) { return i.isNew; }), removed = S.fRemoved.slice(), rec = open ? null : yearRec(year);
   try {
     await DB.write(['entries', 'images', 'years', 'meta'], function (o) {
       newImgs.forEach(function (i) { o('images').put({ id: i.id, entryId: e.id, data: i.data }); });
       removed.forEach(function (id) { o('images').delete(id); });
       o('entries').put(e);
-      o('years').put(rec);
+      if (rec) o('years').put(rec);
       o('meta').put({ key: 'lastChange', value: now });
     });
   } catch (err) { errBox(err); return; }
   closeForm();
-  toast('Gespeichert: ' + nrStr(e) + ' · ' + fmt(amount));
-  if (year !== S.year) { S.year = year; }
+  toast(open ? 'Offene Rechnung gespeichert · ' + fmt(amount) : 'Gespeichert: ' + nrStr(e) + ' · ' + fmt(amount));
+  if (!open && year !== S.year) { S.year = year; }
   await refresh();
 }
 
 async function stornoEntry() {
-  var e = S.edit;
-  if (!(await confirmBox('Buchung ' + nrStr(e) + ' stornieren? Sie bleibt zur Nachvollziehbarkeit sichtbar, zählt aber nicht mehr.', 'Stornieren', true))) return;
+  var e = S.edit, isOpen = e.status === 'open';
+  var txt = isOpen ? 'Offene Rechnung «' + e.title + '» stornieren (z. B. annulliert oder gutgeschrieben)? Bereits erfasste Teilzahlungen bleiben bestehen.'
+    : 'Buchung ' + nrStr(e) + ' stornieren? Sie bleibt zur Nachvollziehbarkeit sichtbar, zählt aber nicht mehr.';
+  if (!(await confirmBox(txt, 'Stornieren', true))) return;
   var n = JSON.parse(JSON.stringify(e)), now = nowISO();
   n.status = 'storno'; n.stornoAt = now; n.modified = now;
   n.history = (n.history || []).concat([{ at: now, changes: ['Storniert'] }]);
   await DB.write(['entries', 'meta'], function (o) { o('entries').put(n); o('meta').put({ key: 'lastChange', value: now }); });
   closeForm(); toast('Storniert'); await refresh();
+}
+
+// ---------------------------------------------------------------- Offene Rechnungen bezahlen
+async function payOpen(e) {
+  var isE = e.type === 'E';
+  var p = modal('<p><b>' + (isE ? 'Zahlung erhalten' : 'Rechnung bezahlt') + '</b><br><span class="small muted">' + esc(e.title) + ' · offen CHF ' + fmt(e.amount) + '</span></p>' +
+    '<label>' + (isE ? 'Erhalten am' : 'Bezahlt am') + '<input id="pDate" type="date" value="' + todayISO() + '"></label>' +
+    '<label>Betrag CHF <span class="small">(weniger = Teilzahlung)</span><input id="pAmt" inputmode="decimal" value="' + fmt(e.amount) + '"></label>' +
+    '<div class="lbl">' + (isE ? 'Erhalten über' : 'Bezahlt über') + '</div><div class="seg" id="pPay"><button data-v="bank" class="on">Bank / Karte / Twint</button><button data-v="kasse">Bar</button></div><p></p>',
+    [{ label: 'Speichern', value: true, cls: 'primary' }, { label: 'Abbrechen', value: false }]);
+  var pay = 'bank';
+  $('#pPay').onclick = function (ev) { var b = ev.target.closest('button'); if (!b) return; pay = b.getAttribute('data-v'); setSeg('#pPay', pay); };
+  if (!(await p)) return;
+  var date = $('#pDate').value, amt = parseCHF($('#pAmt').value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Bitte ein Datum wählen'); return; }
+  if (isNaN(amt) || amt <= 0) { toast('Ungültiger Betrag'); return; }
+  if (amt > e.amount) { toast('Betrag ist höher als der offene Betrag (' + fmt(e.amount) + ')'); return; }
+  var year = +date.slice(0, 4);
+  if (isClosed(year)) { toast('Das Jahr ' + year + ' ist abgeschlossen'); return; }
+
+  var now = nowISO(), n = JSON.parse(JSON.stringify(e)), rec = yearRec(year), nr = await nextNr(year), full = amt === e.amount;
+  var copies = [], child = null;
+  if (full) {
+    // Die offene Rechnung wird selbst zur Buchung
+    n.status = 'ok'; n.year = year; n.n = nr; n.date = date; n.amount = amt; n.pay = pay;
+    n.inv.payments = (n.inv.payments || []).concat([{ date: date, amount: amt, nr: nrStr(n) }]);
+    n.history = (n.history || []).concat([{ at: now, changes: [(isE ? 'Zahlung erhalten' : 'Bezahlt') + ' am ' + fmtDate(date) + ': ' + fmt(amt) + ' → Beleg ' + nrStr(n)] }]);
+    n.modified = now;
+  } else {
+    // Teilzahlung: eigene Buchung mit Kopie der Belegbilder, Rest bleibt offen
+    child = { id: uid(), year: year, n: nr, created: now, status: 'ok', type: e.type, amount: amt, date: date, pay: pay,
+      title: e.title + ' (Teilzahlung)', desc: e.desc, category: e.category, ref: e.id, images: [], thumbs: e.thumbs || [], thumb: e.thumb,
+      history: [{ at: now, changes: ['Teilzahlung zur offenen Rechnung vom ' + fmtDate(e.inv.date) + ' über ' + fmt(e.inv.amount)] }] };
+    for (var i = 0; i < (e.images || []).length; i++) {
+      var im = await DB.get('images', e.images[i]);
+      if (im) { var nid = uid(); copies.push({ id: nid, entryId: child.id, data: im.data }); child.images.push(nid); }
+    }
+    n.amount = e.amount - amt; n.modified = now;
+    n.inv.payments = (n.inv.payments || []).concat([{ date: date, amount: amt, nr: nrStr(child) }]);
+    n.history = (n.history || []).concat([{ at: now, changes: ['Teilzahlung am ' + fmtDate(date) + ': ' + fmt(amt) + ' → Beleg ' + nrStr(child) + ', noch offen ' + fmt(n.amount)] }]);
+  }
+  await DB.write(['entries', 'images', 'years', 'meta'], function (o) {
+    copies.forEach(function (c) { o('images').put(c); });
+    o('entries').put(n); if (child) o('entries').put(child);
+    o('years').put(rec); o('meta').put({ key: 'lastChange', value: now });
+  });
+  closeForm();
+  toast(full ? 'Erledigt – Beleg ' + nrStr(n) : 'Teilzahlung erfasst – noch offen ' + fmt(n.amount));
+  if (year !== S.year) S.year = year;
+  await refresh();
+}
+
+// Offener Betrag aller Rechnungen an einem Stichtag (für den Vermögensstand)
+function openAt(all, day) {
+  var res = { A: 0, E: 0, items: [] };
+  all.forEach(function (e) {
+    if (!e.inv || e.status === 'storno' || e.inv.date > day) return;
+    var paid = 0;
+    (e.inv.payments || []).forEach(function (p) { if (p.date <= day) paid += p.amount; });
+    var rest = e.inv.amount - paid;
+    if (rest > 0) { res[e.type] += rest; res.items.push({ e: e, rest: rest }); }
+  });
+  res.items.sort(function (a, b) { return a.e.inv.date < b.e.inv.date ? -1 : 1; });
+  return res;
 }
 
 // ---------------------------------------------------------------- Dateien teilen/speichern
@@ -647,6 +801,27 @@ async function buildPdf(archive) {
     brow('Eigenkapital (Aktiven – Passiven)', tp.ek, tb.ek, true, true);
   }
 
+  // --- Offene Rechnungen per 31.12.
+  var oa = openAt(await DB.all('entries'), y0 + '-12-31');
+  if (oa.items.length) {
+    h2('Offene Rechnungen per 31.12.' + y0);
+    [['A', 'Offene Rechnungen von Lieferanten (Kreditoren)'], ['E', 'Offene Kundenrechnungen (Debitoren)']].forEach(function (g) {
+      var it = oa.items.filter(function (x) { return x.e.type === g[0]; });
+      if (!it.length) return;
+      need(10); font(10, true); txt(g[1], M, y); y += 5;
+      it.forEach(function (x) {
+        need(6); font(9);
+        txt(fmtDate(x.e.inv.date), M, y);
+        txt(doc.splitTextToSize(pdfSafe(x.e.title), R - M - 60)[0], M + 22, y);
+        txt(fmt(x.rest), R, y, { align: 'right' }); y += 4.8;
+      });
+      row('Total', g[0] === 'A' ? oa.A : oa.E, { bold: true, lineAbove: true });
+      y += 2;
+    });
+    font(8); doc.setTextColor(100);
+    txt('Diese Beträge sind noch nicht in der Erfolgsrechnung enthalten (Ist-Methode).', M, y); y += 5; doc.setTextColor(0);
+  }
+
   // --- Hinweise + Unterschrift
   h2('Angaben');
   font(9);
@@ -710,6 +885,7 @@ async function buildPdf(archive) {
       font(10, true); doc.splitTextToSize(pdfSafe(e.title), R - M).forEach(function (l) { doc.text(l, M, y); y += 5; });
       font(9);
       txt(t.label + ' · ' + e.category + ' · ' + fmtDate(e.date) + ' · ' + (e.pay === 'kasse' ? 'bar' : 'Bank/Karte'), M, y); y += 4.6;
+      if (e.inv) doc.splitTextToSize(pdfSafe(invInfo(e)), R - M).forEach(function (l) { doc.text(l, M, y); y += 4.4; });
       if (e.desc) doc.splitTextToSize(pdfSafe(e.desc), R - M).forEach(function (l) { doc.text(l, M, y); y += 4.4; });
       doc.setTextColor(100); font(8);
       txt('Erfasst ' + fmtDateTime(e.created) + (e.modified ? ' · geändert ' + fmtDateTime(e.modified) : ''), M, y); y += 4;
@@ -781,7 +957,20 @@ function bind() {
   $('#newA').onclick = function () { openForm(null, 'A'); };
   $('#newE').onclick = function () { openForm(null, 'E'); };
   // Schnellerfassung: Kamera sofort öffnen, danach Formular
-  $('#quickPhoto').onclick = function () { S.quick = true; $('#camInput').click(); };
+  $('#quickPhoto').onclick = function () { S.quick = 'paid'; $('#camInput').click(); };
+  $('#quickOpen').onclick = function () { S.quick = 'open'; $('#camInput').click(); };
+  $('#openList').onclick = function (ev) {
+    var id = ev.target.getAttribute('data-pay');
+    var li = ev.target.closest('li'); if (!li) return;
+    var e = S.open.filter(function (x) { return x.id === (id || li.getAttribute('data-id')); })[0];
+    if (!e) return;
+    if (id) payOpen(e).catch(errBox); else openForm(e);
+  };
+  $('#fStatus').onclick = function (ev) {
+    var b = ev.target.closest('button'); if (!b || locked()) return;
+    setStatus(b.getAttribute('data-v'));
+  };
+  $('#fPayNow').onclick = function () { payOpen(S.edit).catch(errBox); };
 
   $('#fType').onclick = function (ev) {
     var b = ev.target.closest('button'); if (!b || locked()) return;
@@ -797,6 +986,7 @@ function bind() {
     if (S.fCatTouched) return;
     var t = this.value.trim().toLowerCase();
     var prev = S.entries.filter(function (e) { return e.title.toLowerCase() === t && e.status !== 'storno'; })[0];
+    if (!prev) prev = S.open.filter(function (e) { return e.title.toLowerCase() === t; })[0];
     if (prev) { setType(prev.type, true); fillCats(prev.type, prev.category); S.fPay = prev.pay || 'bank'; setSeg('#fPay', S.fPay); }
   };
   $('#fCam').onclick = function () { $('#camInput').click(); };
@@ -804,7 +994,7 @@ function bind() {
   function onFiles() {
     var files = Array.prototype.slice.call(this.files || []); this.value = '';
     if (!files.length) { S.quick = false; return; }
-    if (S.quick) { S.quick = false; openForm(null, 'A'); }
+    if (S.quick) { var st = S.quick; S.quick = false; openForm(null, 'A', st); }
     addFiles(files).catch(errBox);
   }
   $('#camInput').onchange = onFiles;

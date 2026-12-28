@@ -58,6 +58,11 @@ input.amount { font-size: 26px; font-weight: 600; color: var(--fg); font-variant
 .list .amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pos { color: var(--pos); } .neg { color: var(--neg); }
 .list li.storno { opacity: .5; }
+.list .paybtn { flex: none; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--accent); background: var(--card); color: var(--accent); }
+.list .s.due { color: var(--neg); font-weight: 600; }
+#openBox .list li { border-color: var(--line); }
+#openBox .list:empty { display: none; }
+.listhead { margin: 4px 0 8px; }
 .list li.storno .t, .list li.storno .amt { text-decoration: line-through; }
 
 .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }

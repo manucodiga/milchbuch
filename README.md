@@ -70,10 +70,17 @@ gib sie aber sonst nicht weiter.
 
 1. **Laufend:** Jede Einnahme und Ausgabe sofort mit Foto erfassen. Als **Datum gilt das Zahlungsdatum** (Ist-Methode).
    Eine Rechnung, die im Dezember gestellt und im Januar bezahlt wird, gehört also ins neue Jahr.
-2. **Gemischte Kosten** (z. B. Handyabo zu 50 % privat): nur den geschäftlichen Teil als Betrag erfassen und in der Beschreibung vermerken.
-3. **Privat:** Holst du Geld vom Geschäftskonto für Privates, ist das ein *Privatbezug*. Zahlst du Geschäftliches mit privatem Geld, erfasst du
+2. **Rechnung kommt, wird aber erst später bezahlt:** «🧾 Rechnung erhalten – noch nicht bezahlt» → fotografieren, Betrag,
+   Rechnungsdatum und optional «Zahlbar bis» eintragen. Das Papier kannst du danach wegwerfen bzw. ablegen.
+   Die Rechnung erscheint unter **Offene Rechnungen** (überfällige rot) und zählt noch nicht als Ausgabe.
+   Bei der Zahlung auf **«Bezahlt»** tippen → Zahlungsdatum und Betrag bestätigen. Erst jetzt wird sie zur Ausgabe mit Belegnummer.
+   **Teilzahlungen** (z. B. Raten an die SVA): einfach einen kleineren Betrag eingeben, der Rest bleibt offen.
+   Das Gleiche geht für Rechnungen an deine Kunden: im Formular «Einnahme» und «Noch offen» wählen, später «Erhalten» tippen.
+   Am Jahresende setzt die App die offenen Beträge per 31.12. automatisch im Vermögensstand ein, und die PDFs listen sie einzeln auf.
+3. **Gemischte Kosten** (z. B. Handyabo zu 50 % privat): nur den geschäftlichen Teil als Betrag erfassen und in der Beschreibung vermerken.
+4. **Privat:** Holst du Geld vom Geschäftskonto für Privates, ist das ein *Privatbezug*. Zahlst du Geschäftliches mit privatem Geld, erfasst du
    ganz normal eine *Ausgabe*. Wer kein separates Geschäftskonto hat, braucht die Privat-Buchungen meist kaum.
-4. **Ende Jahr:** Tab *Abschluss* → Vermögensstand per 31.12. eintragen (Kontostand, Bargeld, offene Rechnungen, Restwert von Geräten) →
+5. **Ende Jahr:** Tab *Abschluss* → Vermögensstand per 31.12. eintragen (Kontostand, Bargeld, offene Rechnungen, Restwert von Geräten) →
    *Steuer-PDF* erstellen und prüfen → **Jahr abschliessen** → *Archiv-PDF* erstellen und sicher ablegen → Backup.
 
 ## Was das Gesetz verlangt und wie die App das abdeckt
