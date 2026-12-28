@@ -97,7 +97,7 @@ function errBox(e) { closeModal(); modal('<p><b>Fehler</b></p><p>' + esc(e && e.
 var db;
 function openDB() {
   return new Promise(function (res, rej) {
-    var r = indexedDB.open('milchbuch', 2);
+    var r = indexedDB.open('milchbuch', 3);
     r.onupgradeneeded = function (ev) {
       var d = r.result, old = ev.oldVersion;
       if (old < 1) {
@@ -109,6 +109,8 @@ function openDB() {
       }
       // v2: offene Rechnungen (status 'open', ohne Jahr/Belegnummer bis zur Zahlung)
       if (old < 2) r.transaction.objectStore('entries').createIndex('status', 'status');
+      // v3: Kundenliste für Rechnungen
+      if (old < 3) d.createObjectStore('customers', { keyPath: 'id' });
     };
     r.onsuccess = function () { res(r.result); };
     r.onerror = function () { rej(r.error); };
@@ -141,6 +143,7 @@ var S = {
   years: {},        // year -> {year, closed, closedAt, bal:{}, log:[]}
   entries: [],      // Buchungen des gewählten Jahres
   open: [],         // offene (unbezahlte) Rechnungen, alle Jahre
+  customers: [],    // Kundenliste
   settings: {},
   filter: '',
   // Formular
@@ -173,7 +176,7 @@ function compute(entries) {
     active.push(e);
     sum[e.type] += e.amount;
     if (cat[e.type]) cat[e.type][e.category] = (cat[e.type][e.category] || 0) + e.amount;
-    if (!e.images || !e.images.length) noBeleg++;
+    if ((!e.images || !e.images.length) && !e.invoice && !e.invDoc) noBeleg++;
   });
   function ordered(t) {
     var known = CATS[t].filter(function (c) { return cat[t][c]; });
@@ -226,7 +229,7 @@ function renderList() {
   $('#emptyMsg').hidden = S.entries.length > 0;
   $('#list').innerHTML = rows.map(function (e) {
     var t = TYPES[e.type];
-    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : '<div class="th">kein<br>Beleg</div>';
+    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : (e.invoice || e.invDoc) ? '<div class="th">Rg.</div>' : '<div class="th">kein<br>Beleg</div>';
     return '<li data-id="' + e.id + '" class="' + (e.status === 'storno' ? 'storno' : '') + '">' + th +
       '<div class="mid"><div class="t">' + esc(e.title) + '</div>' +
       '<div class="s">' + nrStr(e) + ' · ' + fmtDate(e.date) + ' · ' + esc(t.biz ? e.category : t.label) + (e.status === 'storno' ? ' · storniert' : '') + '</div></div>' +
@@ -242,7 +245,7 @@ function renderOpen() {
   $('#openList').innerHTML = S.open.map(function (e) {
     sum[e.type] += e.amount;
     var over = e.inv.due && e.inv.due < today;
-    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : '<div class="th">kein<br>Beleg</div>';
+    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : (e.invoice || e.invDoc) ? '<div class="th">Rg.</div>' : '<div class="th">kein<br>Beleg</div>';
     var paidPart = (e.inv.payments || []).length ? ' · Teilzahlung(en)' : '';
     return '<li data-id="' + e.id + '">' + th + '<div class="mid"><div class="t">' + esc(e.title) + '</div>' +
       '<div class="s' + (over ? ' due' : '') + '">' + (e.type === 'E' ? 'Kunde · ' : '') + 'Rg. ' + fmtDate(e.inv.date) +
@@ -352,6 +355,7 @@ function readBal() {
 async function renderSettings() {
   var s = S.settings;
   $('#sName').value = s.name || ''; $('#sFirma').value = s.firma || ''; $('#sAddr').value = s.addr || ''; $('#sUid').value = s.uid || '';
+  $('#sPhone').value = s.phone || ''; $('#sMail').value = s.mail || ''; $('#sIban').value = fmtIban(s.iban); $('#sHolder').value = s.holder || '';
   var last = await getMeta('lastBackup');
   $('#backupInfo').textContent = last ? 'Letztes Backup: ' + fmtDateTime(last) : 'Noch kein Backup erstellt.';
   if (navigator.storage && navigator.storage.estimate) {
@@ -369,6 +373,7 @@ function show(view) {
   $all('.tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-view') === view); });
   if (view === 'v-year') renderYear();
   if (view === 'v-settings') renderSettings();
+  if (view === 'v-inv') renderInv().catch(errBox);
   window.scrollTo(0, 0);
 }
 async function refresh() {
@@ -376,6 +381,7 @@ async function refresh() {
   renderYearSel();
   renderList();
   if (!$('#v-year').hidden) renderYear();
+  if (!$('#v-inv').hidden) renderInv().catch(errBox);
 }
 
 // ---------------------------------------------------------------- Bilder
@@ -515,13 +521,13 @@ async function nextNr(year) {
 async function saveForm() {
   var amount = parseCHF($('#fAmount').value);
   var date = $('#fDate').value, due = $('#fDue').value, title = $('#fTitle').value.trim(), desc = $('#fDesc').value.trim(), cat = $('#fCat').value;
-  var open = isOpenForm();
+  var open = isOpenForm(), old0 = S.edit;
   if (isNaN(amount) || amount <= 0) { toast('Bitte einen gültigen Betrag eingeben'); $('#fAmount').focus(); return; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Bitte ein Datum wählen'); return; }
   if (!title) { toast('Bitte einen Titel eingeben'); $('#fTitle').focus(); return; }
   var year = open ? null : +date.slice(0, 4);
   if (!open && isClosed(year)) { toast('Das Jahr ' + year + ' ist abgeschlossen'); return; }
-  if (!S.fImgs.length && !(await confirmBox('Ohne Beleg speichern? Jede Buchung sollte einen Beleg haben – du kannst ihn später ergänzen.', 'Trotzdem speichern'))) return;
+  if (!S.fImgs.length && !(old0 && old0.invoice) && !(await confirmBox('Ohne Beleg speichern? Jede Buchung sollte einen Beleg haben – du kannst ihn später ergänzen.', 'Trotzdem speichern'))) return;
 
   var now = nowISO(), old = S.edit, e;
   if (old) {
@@ -614,7 +620,7 @@ async function payOpen(e) {
   } else {
     // Teilzahlung: eigene Buchung mit Kopie der Belegbilder, Rest bleibt offen
     child = { id: uid(), year: year, n: nr, created: now, status: 'ok', type: e.type, amount: amt, date: date, pay: pay,
-      title: e.title + ' (Teilzahlung)', desc: e.desc, category: e.category, ref: e.id, images: [], thumbs: e.thumbs || [], thumb: e.thumb,
+      title: e.title + ' (Teilzahlung)', desc: e.desc, category: e.category, ref: e.id, invDoc: e.invoice || undefined, images: [], thumbs: e.thumbs || [], thumb: e.thumb,
       history: [{ at: now, changes: ['Teilzahlung zur offenen Rechnung vom ' + fmtDate(e.inv.date) + ' über ' + fmt(e.inv.amount)] }] };
     for (var i = 0; i < (e.images || []).length; i++) {
       var im = await DB.get('images', e.images[i]);
@@ -649,6 +655,244 @@ function openAt(all, day) {
   return res;
 }
 
+// ---------------------------------------------------------------- Rechnungen & Kunden
+function fmtQty(q) { return String(Math.round(q * 100) / 100); }
+function parseQty(s) {
+  s = String(s == null ? '' : s).replace(/['’\s]/g, '').replace(',', '.');
+  if (!/^\d*(\.\d+)?$/.test(s) || s === '' || s === '.') return NaN;
+  return parseFloat(s);
+}
+function addDays(iso, d) { var t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + d); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); }
+function invNoStr(inv) { return 'R-' + inv.year + '-' + ('00' + inv.n).slice(-3); }
+function fmtIban(s) { return String(s || '').replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim(); }
+
+async function loadCustomers() {
+  S.customers = await DB.all('customers');
+  S.customers.sort(function (a, b) { return a.name.localeCompare(b.name, 'de'); });
+}
+async function allInvoices() {
+  return (await DB.all('entries')).filter(function (e) { return !!e.invoice; });
+}
+
+async function renderInv() {
+  var st = S.settings;
+  $('#invHint').hidden = !!st.iban && !!st.name;
+  $('#invHint').textContent = 'Tipp: Unter Einstellungen Name, Adresse und IBAN eintragen – sie erscheinen auf jeder Rechnung.';
+  var list = (await allInvoices()).filter(function (e) { return e.invoice.year === S.year || e.status === 'open'; });
+  list.sort(function (a, b) { return b.invoice.n - a.invoice.n; });
+  $('#invEmpty').hidden = list.length > 0;
+  var today = todayISO();
+  $('#invList').innerHTML = list.map(function (e) {
+    var iv = e.invoice, stat;
+    if (e.status === 'storno') stat = 'storniert';
+    else if (e.status === 'open') stat = ((e.inv.payments || []).length ? 'teilweise bezahlt' : 'offen') + (iv.due < today ? ' · überfällig' : ' · fällig ' + fmtDate(iv.due));
+    else stat = 'bezahlt ' + fmtDate(e.date);
+    return '<li data-id="' + e.id + '" class="' + (e.status === 'storno' ? 'storno' : '') + '"><div class="th">Rg.</div>' +
+      '<div class="mid"><div class="t">' + esc(iv.customer.name) + '</div><div class="s' + (e.status === 'open' && iv.due < today ? ' due' : '') + '">' +
+      invNoStr(iv) + ' · ' + fmtDate(iv.date) + ' · ' + stat + '</div></div>' +
+      '<div class="amt pos">' + fmt(iv.total) + '</div></li>';
+  }).join('');
+  $('#custList').innerHTML = S.customers.map(function (c) {
+    return '<li data-cid="' + c.id + '"><div class="mid"><div class="t">' + esc(c.name) + '</div><div class="s">' + esc((c.addr || '').replace(/\n/g, ', ')) + '</div></div></li>';
+  }).join('');
+}
+
+async function editCustomer(c) {
+  var isNew = !c; c = c || { id: uid(), name: '', addr: '' };
+  var p = modal('<p><b>' + (isNew ? 'Neuer Kunde' : 'Kunde bearbeiten') + '</b></p>' +
+    '<label>Name / Firma<input id="cName" value="' + esc(c.name) + '"></label>' +
+    '<label>Adresse<textarea id="cAddr" rows="3" placeholder="Strasse Nr.&#10;PLZ Ort">' + esc(c.addr) + '</textarea></label><p></p>',
+    [{ label: 'Speichern', value: 'save', cls: 'primary' }].concat(isNew ? [] : [{ label: 'Kunde löschen', value: 'del', cls: 'danger' }]).concat([{ label: 'Abbrechen', value: null }]));
+  var act = await p;
+  if (act === 'save') {
+    var name = $('#cName').value.trim(), addr = $('#cAddr').value.trim();
+    if (!name) { toast('Bitte einen Namen eingeben'); return; }
+    c.name = name; c.addr = addr; c.modified = nowISO();
+    await DB.write(['customers', 'meta'], function (o) { o('customers').put(c); o('meta').put({ key: 'lastChange', value: c.modified }); });
+  } else if (act === 'del') {
+    if (!(await confirmBox('Kunde «' + c.name + '» aus der Liste löschen? Bestehende Rechnungen bleiben unverändert.', 'Löschen', true))) return;
+    await DB.write(['customers'], function (o) { o('customers').delete(c.id); });
+  } else return;
+  await loadCustomers(); renderInv();
+}
+
+// --- Formular
+function invItemHtml(it) {
+  it = it || { text: '', qty: '1', price: '' };
+  return '<div class="item"><input class="it-text" placeholder="Beschreibung, z.B. Arbeitsstunden" value="' + esc(it.text) + '">' +
+    '<div class="it-row"><input class="it-qty" inputmode="decimal" placeholder="Menge" value="' + esc(it.qty) + '"><span>×</span>' +
+    '<input class="it-price" inputmode="decimal" placeholder="Preis" value="' + esc(it.price) + '"><span class="it-sum">0.00</span>' +
+    '<button class="x" aria-label="Position entfernen">✕</button></div></div>';
+}
+function readItems(strict) {
+  var items = [], err = null;
+  $all('#iItems .item').forEach(function (row) {
+    var text = row.querySelector('.it-text').value.trim(), qs = row.querySelector('.it-qty').value, ps = row.querySelector('.it-price').value;
+    var qty = parseQty(qs === '' ? '1' : qs), price = parseCHF(ps), sum = (!isNaN(qty) && !isNaN(price)) ? Math.round(qty * price) : NaN;
+    row.querySelector('.it-sum').textContent = isNaN(sum) ? '–' : fmt(sum);
+    if (!text && !ps.trim()) return; // leere Zeile ignorieren
+    if (strict && !err) {
+      if (!text) err = 'Bitte bei jeder Position eine Beschreibung eingeben';
+      else if (isNaN(qty) || qty <= 0) err = 'Ungültige Menge bei «' + text + '»';
+      else if (isNaN(price)) err = 'Ungültiger Preis bei «' + text + '»';
+    }
+    items.push({ text: text, qty: qty, price: price, sum: sum });
+  });
+  var total = items.reduce(function (a, i) { return a + (isNaN(i.sum) ? 0 : i.sum); }, 0);
+  $('#iTotal').textContent = fmt(total);
+  return { items: items, total: total, err: err };
+}
+function fillCustSelect(selId) {
+  $('#iCust').innerHTML = '<option value="">– Kunde wählen –</option>' + S.customers.map(function (c) {
+    return '<option value="' + c.id + '"' + (c.id === selId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+  }).join('') + '<option value="__new">+ Neuer Kunde …</option>';
+  if (!S.customers.length) $('#iCust').value = '__new';
+  $('#iNewCust').hidden = $('#iCust').value !== '__new';
+}
+function openInvoiceForm() {
+  fillCustSelect(null);
+  $('#iCName').value = ''; $('#iCAddr').value = ''; $('#iCSave').checked = true;
+  $('#iDate').value = todayISO(); $('#iDays').value = String(S.settings.days || 30); $('#iNote').value = '';
+  $('#iItems').innerHTML = invItemHtml(); readItems(false);
+  $('#isheet').hidden = false; $('#isheet .sheet-body').scrollTop = 0;
+}
+function closeInvoiceForm() { $('#isheet').hidden = true; }
+
+async function nextInvNo(year) {
+  var max = 0;
+  (await allInvoices()).forEach(function (e) { if (e.invoice.year === year && e.invoice.n > max) max = e.invoice.n; });
+  return max + 1;
+}
+
+async function saveInvoice() {
+  var sel = $('#iCust').value, cust, newCust = null;
+  if (sel === '__new') {
+    var name = $('#iCName').value.trim(), addr = $('#iCAddr').value.trim();
+    if (!name) { toast('Bitte den Namen des Kunden eingeben'); $('#iCName').focus(); return; }
+    if (!addr) { toast('Bitte die Adresse des Kunden eingeben'); $('#iCAddr').focus(); return; }
+    cust = { name: name, addr: addr };
+    if ($('#iCSave').checked) newCust = { id: uid(), name: name, addr: addr, modified: nowISO() };
+  } else {
+    var c = S.customers.filter(function (x) { return x.id === sel; })[0];
+    if (!c) { toast('Bitte einen Kunden wählen'); return; }
+    cust = { name: c.name, addr: c.addr || '' };
+  }
+  var date = $('#iDate').value, days = +$('#iDays').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Bitte ein Rechnungsdatum wählen'); return; }
+  var r = readItems(true);
+  if (r.err) { toast(r.err); return; }
+  if (!r.items.length || r.total <= 0) { toast('Bitte mindestens eine Position mit Betrag eingeben'); return; }
+  var year = +date.slice(0, 4), n = await nextInvNo(year), due = addDays(date, days), now = nowISO(), note = $('#iNote').value.trim();
+  var iv = { year: year, n: n, date: date, due: due, days: days, customer: cust, note: note, total: r.total,
+    items: r.items.map(function (i) { return { text: i.text, qty: i.qty, price: i.price, sum: i.sum }; }) };
+  var e = { id: uid(), created: now, status: 'open', type: 'E', category: CATS.E[0],
+    title: cust.name + ' (Rechnung ' + invNoStr(iv) + ')', desc: note, amount: r.total, date: date, pay: 'bank',
+    images: [], thumbs: [], thumb: null, invoice: iv,
+    inv: { date: date, due: due, amount: r.total, payments: [] },
+    history: [{ at: now, changes: ['Rechnung ' + invNoStr(iv) + ' erstellt'] }] };
+  await DB.write(['entries', 'customers', 'meta'], function (o) {
+    o('entries').put(e); if (newCust) o('customers').put(newCust);
+    o('meta').put({ key: 'lastChange', value: now });
+  });
+  if (S.settings.days !== days) { S.settings.days = days; await setMeta('settings', S.settings); }
+  closeInvoiceForm();
+  await loadCustomers(); await refresh();
+  sharePdf(e);
+}
+
+async function sharePdf(e) {
+  busy('Rechnung wird erstellt …');
+  try {
+    var blob = await buildInvoicePdf(e);
+    closeModal();
+    await deliverFile(blob, 'Rechnung_' + invNoStr(e.invoice) + '_' + e.invoice.customer.name.replace(/[^\wäöüÄÖÜéèà-]+/g, '_') + '.pdf', 'Rechnung ' + invNoStr(e.invoice));
+  } catch (err) { errBox(err); }
+}
+
+async function invoiceView(e) {
+  var iv = e.invoice, open = e.status === 'open', paid = (e.inv.payments || []);
+  var stat = e.status === 'storno' ? 'Storniert' : open ? (paid.length ? 'Teilweise bezahlt – noch offen ' + fmt(e.amount) : 'Offen, zahlbar bis ' + fmtDate(iv.due)) : 'Bezahlt';
+  var html = '<p><b>Rechnung ' + invNoStr(iv) + '</b><br>' + esc(iv.customer.name) + '<br><span class="small muted">' +
+    fmtDate(iv.date) + ' · Total CHF ' + fmt(iv.total) + '</span></p><p class="small">' + esc(stat) +
+    (paid.length ? '<br>Zahlungen: ' + paid.map(function (p) { return fmtDate(p.date) + ' ' + fmt(p.amount); }).join(', ') : '') + '</p>';
+  var btns = [{ label: 'PDF teilen / sichern', value: 'pdf', cls: 'primary' }];
+  if (open) btns.push({ label: 'Zahlung erhalten …', value: 'pay' });
+  if (e.status === 'ok' || e.status === 'storno') btns.push({ label: 'Buchung ansehen', value: 'entry' });
+  if (open && !paid.length) btns.push({ label: 'Rechnung stornieren', value: 'storno', cls: 'danger' });
+  btns.push({ label: 'Schliessen', value: null });
+  var act = await modal(html, btns);
+  if (act === 'pdf') sharePdf(e);
+  else if (act === 'pay') payOpen(e).catch(errBox);
+  else if (act === 'entry') openForm(e);
+  else if (act === 'storno') { S.edit = e; stornoEntry().catch(errBox); }
+}
+
+// --- PDF
+function drawInvoice(doc, e) {
+  var iv = e.invoice || e.invDoc, st = S.settings, M = 20, R = 190, y = 20;
+  function font(sz, b) { doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(sz); }
+  function txt(s, x, yy, o) { doc.text(pdfSafe(s), x, yy, o); }
+  // Absender
+  font(12, true); txt(st.firma || st.name || '', M, y); y += 5.5;
+  font(9.5);
+  if (st.firma && st.name) { txt(st.name, M, y); y += 4.5; }
+  (st.addr || '').split(/\n/).forEach(function (l) { if (l.trim()) { txt(l, M, y); y += 4.5; } });
+  if (st.phone) { txt('Tel. ' + st.phone, M, y); y += 4.5; }
+  if (st.mail) { txt(st.mail, M, y); y += 4.5; }
+  // Empfänger (Fenster rechts)
+  var ry = 52; font(11);
+  [iv.customer.name].concat((iv.customer.addr || '').split(/\n/)).forEach(function (l) { if (l.trim()) { txt(l, 118, ry); ry += 5.2; } });
+  // Titel
+  y = Math.max(y, ry) + 18;
+  font(16, true); txt('Rechnung', M, y); y += 7;
+  font(10);
+  txt('Rechnungs-Nr.: ' + invNoStr(iv), M, y); txt('Datum: ' + fmtDate(iv.date), R, y, { align: 'right' }); y += 5;
+  txt('Zahlbar bis: ' + fmtDate(iv.due) + ' (' + iv.days + ' Tage)', M, y); y += 8;
+  if (iv.note) { doc.splitTextToSize(pdfSafe(iv.note), R - M).forEach(function (l) { doc.text(l, M, y); y += 5; }); y += 3; }
+  // Positionen
+  var cQ = 138, cP = 162;
+  function head() {
+    font(9, true); txt('Beschreibung', M, y); txt('Menge', cQ, y, { align: 'right' }); txt('Preis', cP, y, { align: 'right' }); txt('Betrag CHF', R, y, { align: 'right' });
+    y += 2; doc.setDrawColor(120); doc.setLineWidth(0.3); doc.line(M, y, R, y); y += 5;
+  }
+  head();
+  iv.items.forEach(function (it) {
+    var lines = doc.splitTextToSize(pdfSafe(it.text), cQ - 18 - M);
+    if (y + lines.length * 4.6 > 270) { doc.addPage(); y = 20; head(); }
+    font(10); doc.text(lines, M, y);
+    txt(fmtQty(it.qty), cQ, y, { align: 'right' }); txt(fmt(it.price), cP, y, { align: 'right' }); txt(fmt(it.sum), R, y, { align: 'right' });
+    y += lines.length * 4.6 + 1.5;
+  });
+  if (y > 230) { doc.addPage(); y = 20; }
+  doc.setLineWidth(0.3); doc.line(M, y - 1, R, y - 1); y += 5;
+  font(11, true); txt('Total CHF', cP - 30, y); txt(fmt(iv.total), R, y, { align: 'right' }); y += 1.5;
+  doc.setLineWidth(0.6); doc.line(cP - 30, y, R, y); y += 6;
+  font(8.5); doc.setTextColor(100); txt('Nicht mehrwertsteuerpflichtig.', M, y); doc.setTextColor(0); y += 10;
+  // Zahlungsangaben
+  font(10);
+  if (st.iban) {
+    txt('Bitte überweisen Sie den Betrag bis ' + fmtDate(iv.due) + ' auf folgendes Konto:', M, y); y += 6;
+    var holder = st.holder || st.name || '';
+    [['IBAN', fmtIban(st.iban)], ['Kontoinhaber', holder + (st.addr ? ', ' + st.addr.replace(/\n/g, ', ') : '')], ['Mitteilung', invNoStr(iv)]].forEach(function (r) {
+      font(10, true); txt(r[0], M, y); font(10); doc.text(doc.splitTextToSize(pdfSafe(r[1]), R - M - 30), M + 30, y); y += 5.2;
+    });
+  } else { txt('Zahlbar bis ' + fmtDate(iv.due) + '.', M, y); y += 5; }
+  y += 6; txt('Vielen Dank für Ihren Auftrag.', M, y);
+}
+
+async function buildInvoicePdf(e) {
+  var jsPDF = await loadJsPDF();
+  var doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  drawInvoice(doc, e);
+  var n = doc.getNumberOfPages();
+  for (var pg = 1; pg <= n; pg++) {
+    doc.setPage(pg); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120);
+    doc.text(pdfSafe('Rechnung ' + invNoStr(e.invoice) + (n > 1 ? ' · Seite ' + pg + ' / ' + n : '')), 105, 288, { align: 'center' });
+  }
+  doc.setTextColor(0);
+  return doc.output('blob');
+}
+
 // ---------------------------------------------------------------- Dateien teilen/speichern
 async function deliverFile(blob, name, label) {
   // navigator.share braucht einen frischen Tipp → eigener Button nach dem Erzeugen
@@ -675,7 +919,7 @@ async function makeBackup() {
   try {
     var entries = await DB.all('entries'), years = await DB.all('years'), settings = await getMeta('settings');
     var parts = ['{"app":"milchbuch","version":1,"exportedAt":' + JSON.stringify(nowISO()) +
-      ',"settings":' + JSON.stringify(settings || {}) + ',"years":' + JSON.stringify(years) + ',"entries":' + JSON.stringify(entries) + ',"images":['];
+      ',"settings":' + JSON.stringify(settings || {}) + ',"years":' + JSON.stringify(years) + ',"customers":' + JSON.stringify(await DB.all('customers')) + ',"entries":' + JSON.stringify(entries) + ',"images":['];
     // Bilder einzeln lesen, damit nicht alles auf einmal im Speicher liegt
     var ids = await p(os('images').getAllKeys());
     for (var i = 0; i < ids.length; i++) {
@@ -702,14 +946,15 @@ async function importBackup(file) {
       ' Bilder. Buchungen mit gleicher ID werden durch die Version aus dem Backup ersetzt, alles andere bleibt.', 'Einlesen');
     if (!ok) return;
     busy('Backup wird eingelesen …');
-    await DB.write(['entries', 'images', 'years', 'meta'], function (o) {
+    await DB.write(['entries', 'images', 'years', 'meta', 'customers'], function (o) {
+      (data.customers || []).forEach(function (x) { o('customers').put(x); });
       data.images.forEach(function (x) { o('images').put(x); });
       data.entries.forEach(function (x) { o('entries').put(x); });
       data.years.forEach(function (x) { o('years').put(x); });
       if (data.settings && !S.settings.name) o('meta').put({ key: 'settings', value: data.settings });
     });
     S.settings = (await getMeta('settings')) || {};
-    await loadYears(); await refresh(); closeModal();
+    await loadYears(); await loadCustomers(); await refresh(); closeModal();
     toast('Backup eingelesen'); renderSettings();
   } catch (e) { errBox(e); }
 }
@@ -891,7 +1136,7 @@ async function buildPdf(archive) {
     font(9); var am = fmt(e.amount) + (sto ? ' (storniert)' : '');
     txt(am, e.type === 'E' ? C.e : C.a, y, { align: 'right' });
     y += 4.2 * title.length - 0.6;
-    font(7.5); doc.setTextColor(sto ? 150 : 100); txt(e.category + (e.images && e.images.length ? '' : ' · OHNE BELEG'), C.t, y); doc.setTextColor(0);
+    font(7.5); doc.setTextColor(sto ? 150 : 100); txt(e.category + ((e.images && e.images.length) || e.invoice || e.invDoc ? '' : ' · OHNE BELEG'), C.t, y); doc.setTextColor(0);
     y += 4.4;
   });
   need(8); hline(y - 3); font(9, true);
@@ -929,11 +1174,13 @@ async function buildPdf(archive) {
         doc.splitTextToSize(pdfSafe(fmtDateTime(h.at) + ': ' + h.changes.join('; ')), R - M).forEach(function (l) { if (y < 80) { doc.text(l, M, y); y += 3.6; } });
       });
       doc.setTextColor(0); y += 2; hline(y); y += 4;
-      if (!imgs.length) { font(11, true); doc.setTextColor(180, 0, 0); txt('Kein Beleg vorhanden.', M, y + 4); doc.setTextColor(0); continue; }
+      var ivd = e.invoice || e.invDoc;
+      if (ivd) { font(9); txt('Beleg: eigene Rechnung ' + invNoStr(ivd) + ' (Kopie auf der nächsten Seite)', M, y + 2); newPage(); drawInvoice(doc, e); }
+      if (!imgs.length) { if (!ivd) { font(11, true); doc.setTextColor(180, 0, 0); txt('Kein Beleg vorhanden.', M, y + 4); doc.setTextColor(0); } continue; }
       for (var k = 0; k < imgs.length; k++) {
         var rimg = await DB.get('images', imgs[k]);
         if (!rimg) continue;
-        if (k > 0) { newPage(); font(10, true); txt('Beleg ' + nrStr(e) + ' – Bild ' + (k + 1) + ' von ' + imgs.length, M, y); y += 6; }
+        if (k > 0 || ivd) { newPage(); font(10, true); txt('Beleg ' + nrStr(e) + ' – Bild ' + (k + 1) + ' von ' + imgs.length, M, y); y += 6; }
         var pr = doc.getImageProperties(rimg.data);
         var aw = R - M, ah = H - 14 - y, s = Math.min(aw / pr.width, ah / pr.height);
         var w = pr.width * s, h = pr.height * s;
@@ -988,7 +1235,7 @@ function bind() {
   $('#list').onclick = function (ev) {
     var li = ev.target.closest('li'); if (!li) return;
     var e = S.entries.filter(function (x) { return x.id === li.getAttribute('data-id'); })[0];
-    if (e) openForm(e);
+    if (e && e.invoice) invoiceView(e).catch(errBox); else if (e) openForm(e);
   };
   $('#newA').onclick = function () { openForm(null, 'A'); };
   $('#newE').onclick = function () { openForm(null, 'E'); };
@@ -1000,7 +1247,7 @@ function bind() {
     var li = ev.target.closest('li'); if (!li) return;
     var e = S.open.filter(function (x) { return x.id === (id || li.getAttribute('data-id')); })[0];
     if (!e) return;
-    if (id) payOpen(e).catch(errBox); else openForm(e);
+    if (id) payOpen(e).catch(errBox); else if (e.invoice) invoiceView(e).catch(errBox); else openForm(e);
   };
   $('#fStatus').onclick = function (ev) {
     var b = ev.target.closest('button'); if (!b || locked()) return;
@@ -1062,10 +1309,39 @@ function bind() {
   $('#closeYear').onclick = function () { toggleClose().catch(errBox); };
 
   $('#sSave').onclick = async function () {
-    S.settings = { name: $('#sName').value.trim(), firma: $('#sFirma').value.trim(), addr: $('#sAddr').value.trim(), uid: $('#sUid').value.trim() };
-    await setMeta('settings', S.settings); toast('Gespeichert');
+    var iban = $('#sIban').value.replace(/\s/g, '').toUpperCase();
+    if (iban && !/^(CH|LI)\d{7}[0-9A-Z]{12}$/.test(iban) && !(await confirmBox('Die IBAN «' + fmtIban(iban) + '» sieht nicht wie eine Schweizer IBAN aus (CH + 19 Zeichen). Trotzdem speichern?', 'Speichern'))) return;
+    S.settings = { name: $('#sName').value.trim(), firma: $('#sFirma').value.trim(), addr: $('#sAddr').value.trim(), uid: $('#sUid').value.trim(),
+      phone: $('#sPhone').value.trim(), mail: $('#sMail').value.trim(), iban: iban, holder: $('#sHolder').value.trim(), days: S.settings.days };
+    await setMeta('settings', S.settings); toast('Gespeichert'); $('#sIban').value = fmtIban(iban);
   };
   $('#backupBtn').onclick = makeBackup;
+  $('#invNew').onclick = openInvoiceForm;
+  $('#iCancel').onclick = closeInvoiceForm;
+  $('#iSave').onclick = function () { saveInvoice().catch(errBox); };
+  $('#iAddItem').onclick = function () {
+    $('#iItems').insertAdjacentHTML('beforeend', invItemHtml());
+    var rows = $all('#iItems .item'); rows[rows.length - 1].querySelector('.it-text').focus();
+  };
+  $('#iItems').oninput = function () { readItems(false); };
+  $('#iItems').onclick = function (ev) {
+    if (!ev.target.classList.contains('x')) return;
+    ev.target.closest('.item').remove();
+    if (!$all('#iItems .item').length) $('#iItems').innerHTML = invItemHtml();
+    readItems(false);
+  };
+  $('#iCust').onchange = function () { $('#iNewCust').hidden = this.value !== '__new'; };
+  $('#custNew').onclick = function () { editCustomer(null).catch(errBox); };
+  $('#custList').onclick = function (ev) {
+    var li = ev.target.closest('li'); if (!li) return;
+    var c = S.customers.filter(function (x) { return x.id === li.getAttribute('data-cid'); })[0];
+    if (c) editCustomer(c).catch(errBox);
+  };
+  $('#invList').onclick = async function (ev) {
+    var li = ev.target.closest('li'); if (!li) return;
+    var e = await DB.get('entries', li.getAttribute('data-id'));
+    if (e) invoiceView(e).catch(errBox);
+  };
   $('#importBtn').onclick = function () { $('#importFile').click(); };
   $('#importFile').onchange = function () { var f = this.files[0]; this.value = ''; if (f) importBackup(f); };
 }
@@ -1077,6 +1353,7 @@ function bind() {
     db = await openDB();
     S.settings = (await getMeta('settings')) || {};
     await loadYears();
+    await loadCustomers();
     bind();
     await refresh();
     // Safari: Speicher als «dauerhaft» markieren, damit er nicht automatisch gelöscht wird

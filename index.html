@@ -18,7 +18,10 @@
 
 <header class="top">
   <h1>Milchbuch</h1>
-  <label class="yearsel">Jahr <select id="yearSel"></select></label>
+  <div class="hdr-right">
+    <label class="yearsel">Jahr <select id="yearSel"></select></label>
+    <a href="hilfe.html" class="helplink" aria-label="Hilfe">?</a>
+  </div>
 </header>
 
 <main>
@@ -47,6 +50,20 @@
     <input type="search" id="search" placeholder="Suchen (Titel, Nr., Betrag …)" autocomplete="off">
     <ul id="list" class="list"></ul>
     <p id="emptyMsg" class="muted center" hidden>Noch keine Buchungen in diesem Jahr.</p>
+  </section>
+
+  <!-- Rechnungen -->
+  <section id="v-inv" class="view" hidden>
+    <p id="invHint" class="banner" hidden></p>
+    <button class="btn primary big" id="invNew">+ Neue Rechnung</button>
+    <h3 class="listhead">Rechnungen <span class="yNum"></span></h3>
+    <ul id="invList" class="list"></ul>
+    <p id="invEmpty" class="muted center" hidden>Noch keine Rechnungen in diesem Jahr.</p>
+    <div class="box">
+      <h3>Kunden</h3>
+      <ul id="custList" class="list"></ul>
+      <button class="btn" id="custNew">+ Kunde erfassen</button>
+    </div>
   </section>
 
   <!-- Abschluss -->
@@ -87,6 +104,10 @@
       <label>Name, Vorname<input id="sName" autocomplete="name"></label>
       <label>Geschäftsname (optional)<input id="sFirma"></label>
       <label>Adresse<textarea id="sAddr" rows="2"></textarea></label>
+      <label>Telefon (optional, für Rechnungen)<input id="sPhone" inputmode="tel" autocomplete="tel"></label>
+      <label>E-Mail (optional, für Rechnungen)<input id="sMail" inputmode="email" autocomplete="email"></label>
+      <label>IBAN für Zahlungen (für Rechnungen)<input id="sIban" placeholder="CH00 0000 0000 0000 0000 0" autocapitalize="characters"></label>
+      <label>Kontoinhaber (falls anders als Name)<input id="sHolder"></label>
       <label>UID / MWST-Nr. (optional)<input id="sUid"></label>
       <button class="btn" id="sSave">Speichern</button>
     </div>
@@ -107,9 +128,9 @@
 
 <nav class="tabs">
   <button data-view="v-list" class="on">Buchungen</button>
+  <button data-view="v-inv">Rechnungen</button>
   <button data-view="v-year">Abschluss</button>
   <button data-view="v-settings">Einstellungen</button>
-  <a href="hilfe.html">Hilfe</a>
 </nav>
 
 <!-- Erfassungsformular -->
@@ -158,6 +179,33 @@
     <p id="fMeta" class="small muted"></p>
     <div id="fHist" class="small muted"></div>
     <button class="btn danger" id="fStorno" hidden>Buchung stornieren</button>
+  </div>
+</div>
+
+<!-- Rechnung schreiben -->
+<div id="isheet" class="sheet" hidden>
+  <div class="sheet-head">
+    <button class="link" id="iCancel">Abbrechen</button>
+    <b>Neue Rechnung</b>
+    <button class="link strong" id="iSave">Erstellen</button>
+  </div>
+  <div class="sheet-body">
+    <label>Kunde<select id="iCust"></select></label>
+    <div id="iNewCust" hidden>
+      <label>Name / Firma<input id="iCName" autocomplete="off"></label>
+      <label>Adresse<textarea id="iCAddr" rows="3" placeholder="Strasse Nr.&#10;PLZ Ort"></textarea></label>
+      <label class="chk"><input type="checkbox" id="iCSave" checked> In Kundenliste speichern</label>
+    </div>
+    <div class="row2">
+      <label>Rechnungsdatum<input type="date" id="iDate"></label>
+      <label>Zahlbar innert<select id="iDays"><option value="10">10 Tagen</option><option value="20">20 Tagen</option><option value="30" selected>30 Tagen</option></select></label>
+    </div>
+    <label>Betreff / Bemerkung (optional)<textarea id="iNote" rows="2" placeholder="z.B. Gartenarbeiten vom 3.–5. März 2027"></textarea></label>
+    <div class="lbl">Positionen</div>
+    <div id="iItems"></div>
+    <button class="btn" id="iAddItem">+ Position</button>
+    <p class="itotal">Total CHF <b id="iTotal">0.00</b></p>
+    <p class="small muted">Die Rechnung wird nach dem Erstellen nicht mehr verändert. Bei einem Fehler: stornieren und neu erstellen.</p>
   </div>
 </div>
 

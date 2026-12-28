@@ -21,6 +21,19 @@ h2 { font-size: 20px; margin: 4px 0 8px; }
 h3 { font-size: 16px; margin: 0 0 8px; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .yearsel { font-size: 15px; color: var(--muted); }
+.hdr-right { display: flex; align-items: center; gap: 10px; }
+.helplink { display: inline-block; width: 30px; height: 30px; line-height: 28px; text-align: center; border-radius: 15px; border: 1px solid var(--accent); color: var(--accent); text-decoration: none; font-weight: 700; }
+.chk { display: flex; align-items: center; gap: 8px; color: var(--fg); }
+.chk input { width: auto; margin: 0; }
+.item { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin: 8px 0; }
+.item input { margin-top: 0; }
+.it-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.it-row .it-qty { width: 70px; flex: none; text-align: right; }
+.it-row .it-price { width: 96px; flex: none; text-align: right; }
+.it-row .it-sum { flex: 1; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.it-row .x { flex: none; width: 32px; height: 32px; border-radius: 16px; border: 0; background: var(--line); color: var(--fg); padding: 0; }
+.itotal { text-align: right; font-size: 18px; margin: 12px 0 4px; }
+.row2 label { margin-top: 12px; }
 .yearsel select { font-size: 16px; margin-left: 4px; }
 main { padding: 12px 16px; max-width: 640px; margin: 0 auto; }
 .muted { color: var(--muted); }

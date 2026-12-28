@@ -49,7 +49,7 @@ tr.tot td { font-weight:700; }
 <main>
 
 <h1>Milchbuch – Anleitung</h1>
-<p class="muted">Einfache Buchhaltung für Einzelunternehmen in der Schweiz. Diese Anleitung ist auch offline verfügbar.</p>
+<p class="muted">Einfache Buchhaltung für Einzelunternehmen in der Schweiz. Diese Anleitung ist auch offline verfügbar. In der App erreichst du sie jederzeit über das <b>?</b> oben rechts.</p>
 
 <nav class="toc">
 <ol>
@@ -58,6 +58,7 @@ tr.tot td { font-weight:700; }
   <li><a href="#buchen">Einnahmen und Ausgaben erfassen</a></li>
   <li><a href="#kategorien">Kategorien</a></li>
   <li><a href="#offen">Offene Rechnungen und Teilzahlungen</a></li>
+  <li><a href="#rechnungen">Eigene Rechnungen schreiben</a></li>
   <li><a href="#privat">Privat und Geschäft trennen</a></li>
   <li><a href="#korrigieren">Korrigieren und Stornieren</a></li>
   <li><a href="#abschluss">Jahresabschluss Schritt für Schritt</a></li>
@@ -85,7 +86,7 @@ tr.tot td { font-weight:700; }
 <h2 id="start">2. Erste Schritte</h2>
 <ol>
   <li><b>App installieren:</b> Die Adresse der App in <b>Safari</b> öffnen → unten <span class="btnlike">⋯</span> → <b>Teilen</b> → <b>Zum Home-Bildschirm</b> → «Als Web-App öffnen» eingeschaltet lassen → Hinzufügen. Die App immer über dieses Symbol öffnen.</li>
-  <li><b>Einstellungen ausfüllen:</b> Tab <span class="btnlike">Einstellungen</span> → Name, Geschäftsname, Adresse → Speichern. Diese Angaben stehen auf den PDFs.</li>
+  <li><b>Einstellungen ausfüllen:</b> Tab <span class="btnlike">Einstellungen</span> → Name, Geschäftsname, Adresse, Telefon, E-Mail und IBAN → Speichern. Diese Angaben stehen auf den PDFs und Rechnungen.</li>
   <li><b>Proton Drive einrichten</b> (einmalig): App Proton Drive installieren → in der <i>Dateien</i>-App unter Durchsuchen → <span class="btnlike">⋯</span> → Bearbeiten → Proton Drive einschalten → dort einen Ordner <code>Milchbuch</code> mit den Unterordnern <code>Backups</code> und <code>Archiv</code> anlegen.</li>
   <li><b>Erstes Backup</b> machen, damit du den Ablauf kennst (siehe <a href="#backup">Kapitel 12</a>).</li>
   <li>Startest du neu mit der App und hast schon Holz am Lager? Dann lies <a href="#erstesjahr">Kapitel 10</a>.</li>
@@ -153,10 +154,37 @@ tr.tot td { font-weight:700; }
 <h3>Teilzahlungen (z.&nbsp;B. Raten an die SVA)</h3>
 <p>Beim Bezahlen einfach einen kleineren Betrag eingeben. Die Rate wird als eigene Ausgabe gebucht (mit Kopie des Rechnungsfotos), der Rest bleibt offen. Alle Raten sind bei der Rechnung protokolliert.</p>
 <h3>Rechnungen an deine Kunden</h3>
-<p>Wenn du Brennholz auf Rechnung lieferst: <span class="btnlike">+ Einnahme</span> → Status <b>Noch offen</b> → Foto oder Kopie der Rechnung, Betrag, Rechnungsdatum. Wenn das Geld eingeht, tippst du auf <span class="btnlike">Erhalten</span>.</p>
+<p>Rechnungen, die du in der App schreibst, sind automatisch offene Kundenrechnungen (siehe <a href="#rechnungen">Eigene Rechnungen schreiben</a>). Hast du eine Rechnung anderswo erstellt: <span class="btnlike">+ Einnahme</span> → Status <b>Noch offen</b> → Foto der Rechnung, Betrag, Rechnungsdatum. Wenn das Geld eingeht, tippst du auf <span class="btnlike">Erhalten</span>.</p>
 <h3>Rechnung fällt weg</h3>
 <p>Wird eine offene Rechnung annulliert oder gutgeschrieben: Rechnung öffnen → <b>Buchung stornieren</b>.</p>
 <div class="box tip"><b>SVA-Rechnung und du kannst gerade nicht zahlen?</b> Ruf die SVA <b>vor Ablauf der Frist</b> an und frag nach Ratenzahlung oder Zahlungsaufschub. Ohne Absprache kommen Verzugszinsen und später die Betreibung dazu.</div>
+
+<h2 id="rechnungen">5b. Eigene Rechnungen schreiben</h2>
+<p>Für handwerkliche Arbeiten schreibst du die Rechnung direkt in der App. Holzverkäufe gegen bar erfasst du einfach als Einnahme mit «Bar», dafür brauchst du keine Rechnung.</p>
+<h3>Einmalig einrichten</h3>
+<p><span class="btnlike">Einstellungen</span> → Name, Adresse, Telefon, E-Mail und <b>IBAN</b> eintragen → Speichern. Diese Angaben erscheinen auf jeder Rechnung. Läuft alles über dein Privatkonto, trägst du dessen IBAN ein.</p>
+<h3>Rechnung erstellen</h3>
+<ol>
+  <li>Tab <span class="btnlike">Rechnungen</span> → <span class="btnlike">+ Neue Rechnung</span>.</li>
+  <li><b>Kunde</b> aus der Liste wählen oder <i>+ Neuer Kunde …</i> → Name und Adresse eingeben. «In Kundenliste speichern» merkt ihn für das nächste Mal.</li>
+  <li><b>Rechnungsdatum</b> und <b>Zahlungsfrist</b> (10, 20 oder 30 Tage) wählen.</li>
+  <li>Optional einen <b>Betreff</b>, z.&nbsp;B. «Gartenarbeiten vom 3.–5. März 2027».</li>
+  <li><b>Positionen</b> eingeben: Beschreibung, Menge, Preis. Den Betrag rechnet die App. Beispiele: «Arbeitsstunden» 6.5 × 75.00, «Material» 1 × 120.00. Mit <span class="btnlike">+ Position</span> fügst du weitere hinzu, mit ✕ entfernst du eine.</li>
+  <li>Oben rechts <b>Erstellen</b> → <b>Teilen / Sichern …</b> → per Mail, WhatsApp oder Nachrichten an den Kunden schicken, drucken oder in Dateien sichern.</li>
+</ol>
+<p>Die Rechnung bekommt automatisch eine fortlaufende Nummer (z.&nbsp;B. <b>R-2027-001</b>). Sie erscheint sofort unter <b>Offene Rechnungen</b>, zählt aber erst als Einnahme, wenn das Geld da ist. Dann tippst du auf <span class="btnlike">Erhalten</span>. Teilzahlungen gehen wie bei anderen offenen Rechnungen.</p>
+<h3>Rechnung nochmals senden, Zahlung, Storno</h3>
+<p>Im Tab <span class="btnlike">Rechnungen</span> eine Rechnung antippen:</p>
+<ul>
+  <li><b>PDF teilen / sichern:</b> die Rechnung nochmals schicken.</li>
+  <li><b>Zahlung erhalten:</b> wie «Erhalten» bei den offenen Rechnungen.</li>
+  <li><b>Rechnung stornieren:</b> bei einem Fehler. Eine erstellte Rechnung wird nie verändert, du stornierst sie und erstellst eine neue. Die Nummer der stornierten Rechnung bleibt belegt, damit die Nummerierung lückenlos nachvollziehbar ist.</li>
+</ul>
+<h3>Kundenliste</h3>
+<p>Unten im Tab <span class="btnlike">Rechnungen</span>. Antippen zum Ändern oder Löschen. Ändern oder Löschen wirkt sich nicht auf bestehende Rechnungen aus, die behalten die Adresse von damals.</p>
+<h3>Was auf der Rechnung steht</h3>
+<p>Dein Name und deine Adresse, die Adresse des Kunden (passt ins Fenster eines Couverts mit Fenster rechts), Rechnungsnummer, Datum, Zahlungsfrist, Positionen, Total, der Hinweis «Nicht mehrwertsteuerpflichtig» und deine Kontoangaben. Weil du nicht MWST-pflichtig bist, darf keine MWST auf der Rechnung stehen.</p>
+<p>Im Archiv-PDF ist bei jeder bezahlten Rechnung eine Kopie der Rechnung als Beleg enthalten.</p>
 
 <h2 id="privat">6. Privat und Geschäft trennen</h2>
 <ul>
@@ -165,7 +193,7 @@ tr.tot td { font-weight:700; }
   <li><b>Geschäftliches privat bezahlt</b> (z.&nbsp;B. Diesel mit der privaten Karte): ganz normal als Ausgabe erfassen.</li>
   <li><b>Gemischte Kosten</b> (z.&nbsp;B. Handyabo halb privat, Auto auch privat genutzt): nur den geschäftlichen Anteil als Betrag erfassen und in der Beschreibung festhalten, z.&nbsp;B. «50 % von CHF 60.–».</li>
 </ul>
-<p>Hast du kein separates Geschäftskonto, brauchst du Privatbezug und Privateinlage kaum.</p>
+<p>Hast du kein separates Geschäftskonto, brauchst du Privatbezug und Privateinlage kaum. Dann gilt: Alle geschäftlichen Zahlungen über dein Privatkonto erfassen, private nicht. Im Vermögensstand bei «Bank / Post» trägst du nichts oder nur einen klar geschäftlichen Anteil ein.</p>
 
 <h2 id="korrigieren">7. Korrigieren und Stornieren</h2>
 <ul>
@@ -293,7 +321,7 @@ tr.tot td { font-weight:700; }
 <ul>
   <li><b>MWST:</b> Ab CHF 100'000 Umsatz reicht die App nicht mehr.</li>
   <li><b>Abschreibungen</b> berechnet sie nicht automatisch.</li>
-  <li><b>Rechnungen schreiben</b> kann sie nicht. Sie verwaltet nur Rechnungen, die du anderswo erstellt hast.</li>
+  <li><b>QR-Einzahlungsschein, Mahnungen, Logo</b> auf Rechnungen gibt es noch nicht.</li>
   <li><b>Mehrere Geräte:</b> Die Daten liegen auf einem iPhone. Andere Geräte nur über Backup/Import.</li>
   <li><b>PDF-Belege</b> werden als Bild (Screenshot) gespeichert.</li>
 </ul>
