@@ -36,6 +36,7 @@
     <div class="actions">
       <button class="btn primary big" id="quickPhoto">📷 Beleg fotografieren</button>
       <button class="btn" id="quickOpen">🧾 Rechnung erhalten – noch nicht bezahlt</button>
+      <button class="btn" id="quickCash">💵 Barverkauf mit Quittung</button>
       <div class="row2">
         <button class="btn" id="newA">− Ausgabe</button>
         <button class="btn" id="newE">+ Einnahme</button>
@@ -55,7 +56,10 @@
   <!-- Rechnungen -->
   <section id="v-inv" class="view" hidden>
     <p id="invHint" class="banner" hidden></p>
-    <button class="btn primary big" id="invNew">+ Neue Rechnung</button>
+    <div class="row2">
+      <button class="btn primary" id="invNew">+ Rechnung</button>
+      <button class="btn primary" id="cashNew">+ Quittung (bar)</button>
+    </div>
     <h3 class="listhead">Rechnungen <span class="yNum"></span></h3>
     <ul id="invList" class="list"></ul>
     <p id="invEmpty" class="muted center" hidden>Noch keine Rechnungen in diesem Jahr.</p>
@@ -186,7 +190,7 @@
 <div id="isheet" class="sheet" hidden>
   <div class="sheet-head">
     <button class="link" id="iCancel">Abbrechen</button>
-    <b>Neue Rechnung</b>
+    <b id="iHead">Neue Rechnung</b>
     <button class="link strong" id="iSave">Erstellen</button>
   </div>
   <div class="sheet-body">
@@ -197,15 +201,15 @@
       <label class="chk"><input type="checkbox" id="iCSave" checked> In Kundenliste speichern</label>
     </div>
     <div class="row2">
-      <label>Rechnungsdatum<input type="date" id="iDate"></label>
-      <label>Zahlbar innert<select id="iDays"><option value="10">10 Tagen</option><option value="20">20 Tagen</option><option value="30" selected>30 Tagen</option></select></label>
+      <label><span id="iDateLbl">Rechnungsdatum</span><input type="date" id="iDate"></label>
+      <label id="iDaysWrap">Zahlbar innert<select id="iDays"><option value="10">10 Tagen</option><option value="20">20 Tagen</option><option value="30" selected>30 Tagen</option></select></label>
     </div>
     <label>Betreff / Bemerkung (optional)<textarea id="iNote" rows="2" placeholder="z.B. Gartenarbeiten vom 3.–5. März 2027"></textarea></label>
     <div class="lbl">Positionen</div>
     <div id="iItems"></div>
     <button class="btn" id="iAddItem">+ Position</button>
     <p class="itotal">Total CHF <b id="iTotal">0.00</b></p>
-    <p class="small muted">Die Rechnung wird nach dem Erstellen nicht mehr verändert. Bei einem Fehler: stornieren und neu erstellen.</p>
+    <p class="small muted" id="iFoot">Die Rechnung wird nach dem Erstellen nicht mehr verändert. Bei einem Fehler: stornieren und neu erstellen.</p>
   </div>
 </div>
 

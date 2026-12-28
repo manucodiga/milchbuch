@@ -229,7 +229,7 @@ function renderList() {
   $('#emptyMsg').hidden = S.entries.length > 0;
   $('#list').innerHTML = rows.map(function (e) {
     var t = TYPES[e.type];
-    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : (e.invoice || e.invDoc) ? '<div class="th">Rg.</div>' : '<div class="th">kein<br>Beleg</div>';
+    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : (e.invoice || e.invDoc) ? '<div class="th">' + (isQ(e.invoice) ? 'Qu.' : 'Rg.') + '</div>' : '<div class="th">kein<br>Beleg</div>';
     return '<li data-id="' + e.id + '" class="' + (e.status === 'storno' ? 'storno' : '') + '">' + th +
       '<div class="mid"><div class="t">' + esc(e.title) + '</div>' +
       '<div class="s">' + nrStr(e) + ' · ' + fmtDate(e.date) + ' · ' + esc(t.biz ? e.category : t.label) + (e.status === 'storno' ? ' · storniert' : '') + '</div></div>' +
@@ -245,7 +245,7 @@ function renderOpen() {
   $('#openList').innerHTML = S.open.map(function (e) {
     sum[e.type] += e.amount;
     var over = e.inv.due && e.inv.due < today;
-    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : (e.invoice || e.invDoc) ? '<div class="th">Rg.</div>' : '<div class="th">kein<br>Beleg</div>';
+    var th = e.thumb ? '<img class="th" src="' + e.thumb + '" alt="">' : (e.invoice || e.invDoc) ? '<div class="th">' + (isQ(e.invoice) ? 'Qu.' : 'Rg.') + '</div>' : '<div class="th">kein<br>Beleg</div>';
     var paidPart = (e.inv.payments || []).length ? ' · Teilzahlung(en)' : '';
     return '<li data-id="' + e.id + '">' + th + '<div class="mid"><div class="t">' + esc(e.title) + '</div>' +
       '<div class="s' + (over ? ' due' : '') + '">' + (e.type === 'E' ? 'Kunde · ' : '') + 'Rg. ' + fmtDate(e.inv.date) +
@@ -663,7 +663,8 @@ function parseQty(s) {
   return parseFloat(s);
 }
 function addDays(iso, d) { var t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + d); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); }
-function invNoStr(inv) { return 'R-' + inv.year + '-' + ('00' + inv.n).slice(-3); }
+function isQ(iv) { return !!iv && iv.kind === 'Q'; }
+function invNoStr(inv) { return (isQ(inv) ? 'Q-' : 'R-') + inv.year + '-' + ('00' + inv.n).slice(-3); }
 function fmtIban(s) { return String(s || '').replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim(); }
 
 async function loadCustomers() {
@@ -685,10 +686,11 @@ async function renderInv() {
   $('#invList').innerHTML = list.map(function (e) {
     var iv = e.invoice, stat;
     if (e.status === 'storno') stat = 'storniert';
+    else if (isQ(iv)) stat = 'Quittung · bar bezahlt';
     else if (e.status === 'open') stat = ((e.inv.payments || []).length ? 'teilweise bezahlt' : 'offen') + (iv.due < today ? ' · überfällig' : ' · fällig ' + fmtDate(iv.due));
     else stat = 'bezahlt ' + fmtDate(e.date);
-    return '<li data-id="' + e.id + '" class="' + (e.status === 'storno' ? 'storno' : '') + '"><div class="th">Rg.</div>' +
-      '<div class="mid"><div class="t">' + esc(iv.customer.name) + '</div><div class="s' + (e.status === 'open' && iv.due < today ? ' due' : '') + '">' +
+    return '<li data-id="' + e.id + '" class="' + (e.status === 'storno' ? 'storno' : '') + '"><div class="th">' + (isQ(iv) ? 'Qu.' : 'Rg.') + '</div>' +
+      '<div class="mid"><div class="t">' + esc(iv.customer.name || 'Barverkauf') + '</div><div class="s' + (e.status === 'open' && iv.due < today ? ' due' : '') + '">' +
       invNoStr(iv) + ' · ' + fmtDate(iv.date) + ' · ' + stat + '</div></div>' +
       '<div class="amt pos">' + fmt(iv.total) + '</div></li>';
   }).join('');
@@ -743,33 +745,46 @@ function readItems(strict) {
   return { items: items, total: total, err: err };
 }
 function fillCustSelect(selId) {
-  $('#iCust').innerHTML = '<option value="">– Kunde wählen –</option>' + S.customers.map(function (c) {
+  var q = S.invMode === 'Q';
+  $('#iCust').innerHTML = (q ? '<option value="__none">– ohne Kunde –</option>' : '<option value="">– Kunde wählen –</option>') + S.customers.map(function (c) {
     return '<option value="' + c.id + '"' + (c.id === selId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
   }).join('') + '<option value="__new">+ Neuer Kunde …</option>';
-  if (!S.customers.length) $('#iCust').value = '__new';
+  if (!S.customers.length && !q) $('#iCust').value = '__new';
   $('#iNewCust').hidden = $('#iCust').value !== '__new';
 }
-function openInvoiceForm() {
+function openInvoiceForm(mode) {
+  S.invMode = mode === 'Q' ? 'Q' : 'R';
+  var q = S.invMode === 'Q';
+  $('#iHead').textContent = q ? 'Barverkauf / Quittung' : 'Neue Rechnung';
+  $('#iSave').textContent = q ? 'Buchen' : 'Erstellen';
+  $('#iDateLbl').textContent = q ? 'Datum' : 'Rechnungsdatum';
+  $('#iDaysWrap').hidden = q;
+  $('#iNote').placeholder = q ? 'z.B. abgeholt ab Hof' : 'z.B. Gartenarbeiten vom 3.–5. März 2027';
+  $('#iFoot').textContent = q ? 'Wird sofort als Einnahme «Bar» gebucht. Die Quittung ist der Beleg, ein Foto braucht es nicht. Bei einem Fehler: stornieren und neu erfassen.'
+    : 'Die Rechnung wird nach dem Erstellen nicht mehr verändert. Bei einem Fehler: stornieren und neu erstellen.';
   fillCustSelect(null);
   $('#iCName').value = ''; $('#iCAddr').value = ''; $('#iCSave').checked = true;
   $('#iDate').value = todayISO(); $('#iDays').value = String(S.settings.days || 30); $('#iNote').value = '';
-  $('#iItems').innerHTML = invItemHtml(); readItems(false);
+  $('#iItems').innerHTML = invItemHtml(q ? { text: '', qty: '1', price: '' } : null); readItems(false);
+  $all('#iItems .it-text')[0].placeholder = q ? 'z.B. Ster Buche 33 cm' : 'Beschreibung, z.B. Arbeitsstunden';
   $('#isheet').hidden = false; $('#isheet .sheet-body').scrollTop = 0;
 }
 function closeInvoiceForm() { $('#isheet').hidden = true; }
 
-async function nextInvNo(year) {
+async function nextInvNo(year, kind) {
   var max = 0;
-  (await allInvoices()).forEach(function (e) { if (e.invoice.year === year && e.invoice.n > max) max = e.invoice.n; });
+  (await allInvoices()).forEach(function (e) { if (e.invoice.year === year && (e.invoice.kind || 'R') === kind && e.invoice.n > max) max = e.invoice.n; });
   return max + 1;
 }
 
 async function saveInvoice() {
-  var sel = $('#iCust').value, cust, newCust = null;
-  if (sel === '__new') {
+  var q = S.invMode === 'Q', sel = $('#iCust').value, cust, newCust = null;
+  if (sel === '__none') {
+    cust = { name: '', addr: '' };
+  } else if (sel === '__new') {
     var name = $('#iCName').value.trim(), addr = $('#iCAddr').value.trim();
     if (!name) { toast('Bitte den Namen des Kunden eingeben'); $('#iCName').focus(); return; }
-    if (!addr) { toast('Bitte die Adresse des Kunden eingeben'); $('#iCAddr').focus(); return; }
+    if (!addr && !q) { toast('Bitte die Adresse des Kunden eingeben'); $('#iCAddr').focus(); return; }
     cust = { name: name, addr: addr };
     if ($('#iCSave').checked) newCust = { id: uid(), name: name, addr: addr, modified: nowISO() };
   } else {
@@ -782,43 +797,63 @@ async function saveInvoice() {
   var r = readItems(true);
   if (r.err) { toast(r.err); return; }
   if (!r.items.length || r.total <= 0) { toast('Bitte mindestens eine Position mit Betrag eingeben'); return; }
-  var year = +date.slice(0, 4), n = await nextInvNo(year), due = addDays(date, days), now = nowISO(), note = $('#iNote').value.trim();
-  var iv = { year: year, n: n, date: date, due: due, days: days, customer: cust, note: note, total: r.total,
+  var year = +date.slice(0, 4);
+  if (q && isClosed(year)) { toast('Das Jahr ' + year + ' ist abgeschlossen'); return; }
+  var n = await nextInvNo(year, q ? 'Q' : 'R'), due = q ? date : addDays(date, days), now = nowISO(), note = $('#iNote').value.trim();
+  var iv = { kind: q ? 'Q' : 'R', year: year, n: n, date: date, due: due, days: q ? 0 : days, customer: cust, note: note, total: r.total,
     items: r.items.map(function (i) { return { text: i.text, qty: i.qty, price: i.price, sum: i.sum }; }) };
-  var e = { id: uid(), created: now, status: 'open', type: 'E', category: CATS.E[0],
-    title: cust.name + ' (Rechnung ' + invNoStr(iv) + ')', desc: note, amount: r.total, date: date, pay: 'bank',
-    images: [], thumbs: [], thumb: null, invoice: iv,
-    inv: { date: date, due: due, amount: r.total, payments: [] },
-    history: [{ at: now, changes: ['Rechnung ' + invNoStr(iv) + ' erstellt'] }] };
-  await DB.write(['entries', 'customers', 'meta'], function (o) {
+  var e;
+  if (q) {
+    var first = r.items[0].text + (r.items.length > 1 ? ' u.a.' : '');
+    e = { id: uid(), created: now, status: 'ok', type: 'E', category: CATS.E[0], year: year, n: await nextNr(year),
+      title: 'Barverkauf ' + first + (cust.name ? ' – ' + cust.name : ''), desc: note, amount: r.total, date: date, pay: 'kasse',
+      images: [], thumbs: [], thumb: null, invoice: iv,
+      history: [{ at: now, changes: ['Quittung ' + invNoStr(iv) + ' erstellt, bar erhalten'] }] };
+  } else {
+    e = { id: uid(), created: now, status: 'open', type: 'E', category: CATS.E[0],
+      title: cust.name + ' (Rechnung ' + invNoStr(iv) + ')', desc: note, amount: r.total, date: date, pay: 'bank',
+      images: [], thumbs: [], thumb: null, invoice: iv,
+      inv: { date: date, due: due, amount: r.total, payments: [] },
+      history: [{ at: now, changes: ['Rechnung ' + invNoStr(iv) + ' erstellt'] }] };
+  }
+  var rec = q ? yearRec(year) : null;
+  await DB.write(['entries', 'customers', 'meta', 'years'], function (o) {
     o('entries').put(e); if (newCust) o('customers').put(newCust);
+    if (rec) o('years').put(rec);
     o('meta').put({ key: 'lastChange', value: now });
   });
-  if (S.settings.days !== days) { S.settings.days = days; await setMeta('settings', S.settings); }
+  if (!q && S.settings.days !== days) { S.settings.days = days; await setMeta('settings', S.settings); }
   closeInvoiceForm();
+  if (q && year !== S.year) S.year = year;
   await loadCustomers(); await refresh();
-  sharePdf(e);
+  if (q) {
+    var act = await modal('<p><b>Gebucht: ' + nrStr(e) + ' · CHF ' + fmt(e.amount) + ' bar</b><br><span class="small muted">Quittung ' + invNoStr(iv) +
+      '. Braucht der Kunde eine Quittung, kannst du sie jetzt schicken oder zeigen – sonst einfach «Fertig».</span></p>',
+      [{ label: 'Quittung teilen / zeigen', value: 'pdf', cls: 'primary' }, { label: 'Fertig', value: null }]);
+    if (act === 'pdf') sharePdf(e);
+  } else sharePdf(e);
 }
 
 async function sharePdf(e) {
-  busy('Rechnung wird erstellt …');
+  busy((isQ(e.invoice) ? 'Quittung' : 'Rechnung') + ' wird erstellt …');
   try {
     var blob = await buildInvoicePdf(e);
     closeModal();
-    await deliverFile(blob, 'Rechnung_' + invNoStr(e.invoice) + '_' + e.invoice.customer.name.replace(/[^\wäöüÄÖÜéèà-]+/g, '_') + '.pdf', 'Rechnung ' + invNoStr(e.invoice));
+    await deliverFile(blob, (isQ(e.invoice) ? 'Quittung_' : 'Rechnung_') + invNoStr(e.invoice) + (e.invoice.customer.name ? '_' + e.invoice.customer.name.replace(/[^\wäöüÄÖÜéèà-]+/g, '_') : '') + '.pdf', (isQ(e.invoice) ? 'Quittung ' : 'Rechnung ') + invNoStr(e.invoice));
   } catch (err) { errBox(err); }
 }
 
 async function invoiceView(e) {
-  var iv = e.invoice, open = e.status === 'open', paid = (e.inv.payments || []);
-  var stat = e.status === 'storno' ? 'Storniert' : open ? (paid.length ? 'Teilweise bezahlt – noch offen ' + fmt(e.amount) : 'Offen, zahlbar bis ' + fmtDate(iv.due)) : 'Bezahlt';
-  var html = '<p><b>Rechnung ' + invNoStr(iv) + '</b><br>' + esc(iv.customer.name) + '<br><span class="small muted">' +
+  var iv = e.invoice, open = e.status === 'open', paid = (e.inv && e.inv.payments) || [];
+  var stat = e.status === 'storno' ? 'Storniert' : isQ(iv) ? 'Bar erhalten · gebucht als ' + nrStr(e) : open ? (paid.length ? 'Teilweise bezahlt – noch offen ' + fmt(e.amount) : 'Offen, zahlbar bis ' + fmtDate(iv.due)) : 'Bezahlt';
+  var html = '<p><b>' + (isQ(iv) ? 'Quittung ' : 'Rechnung ') + invNoStr(iv) + '</b><br>' + esc(iv.customer.name || 'Barverkauf ohne Kunde') + '<br><span class="small muted">' +
     fmtDate(iv.date) + ' · Total CHF ' + fmt(iv.total) + '</span></p><p class="small">' + esc(stat) +
     (paid.length ? '<br>Zahlungen: ' + paid.map(function (p) { return fmtDate(p.date) + ' ' + fmt(p.amount); }).join(', ') : '') + '</p>';
   var btns = [{ label: 'PDF teilen / sichern', value: 'pdf', cls: 'primary' }];
   if (open) btns.push({ label: 'Zahlung erhalten …', value: 'pay' });
   if (e.status === 'ok' || e.status === 'storno') btns.push({ label: 'Buchung ansehen', value: 'entry' });
   if (open && !paid.length) btns.push({ label: 'Rechnung stornieren', value: 'storno', cls: 'danger' });
+  if (isQ(iv) && e.status === 'ok' && !isClosed(e.year)) btns.push({ label: 'Quittung stornieren', value: 'storno', cls: 'danger' });
   btns.push({ label: 'Schliessen', value: null });
   var act = await modal(html, btns);
   if (act === 'pdf') sharePdf(e);
@@ -839,15 +874,18 @@ function drawInvoice(doc, e) {
   (st.addr || '').split(/\n/).forEach(function (l) { if (l.trim()) { txt(l, M, y); y += 4.5; } });
   if (st.phone) { txt('Tel. ' + st.phone, M, y); y += 4.5; }
   if (st.mail) { txt(st.mail, M, y); y += 4.5; }
+  var q = isQ(iv);
   // Empfänger (Fenster rechts)
   var ry = 52; font(11);
   [iv.customer.name].concat((iv.customer.addr || '').split(/\n/)).forEach(function (l) { if (l.trim()) { txt(l, 118, ry); ry += 5.2; } });
   // Titel
   y = Math.max(y, ry) + 18;
-  font(16, true); txt('Rechnung', M, y); y += 7;
+  if (q && !iv.customer.name) y = Math.max(y + 10, 52);
+  font(16, true); txt(q ? 'Quittung' : 'Rechnung', M, y); y += 7;
   font(10);
-  txt('Rechnungs-Nr.: ' + invNoStr(iv), M, y); txt('Datum: ' + fmtDate(iv.date), R, y, { align: 'right' }); y += 5;
-  txt('Zahlbar bis: ' + fmtDate(iv.due) + ' (' + iv.days + ' Tage)', M, y); y += 8;
+  txt((q ? 'Quittungs-Nr.: ' : 'Rechnungs-Nr.: ') + invNoStr(iv), M, y); txt('Datum: ' + fmtDate(iv.date), R, y, { align: 'right' }); y += 5;
+  if (!q) { txt('Zahlbar bis: ' + fmtDate(iv.due) + ' (' + iv.days + ' Tage)', M, y); y += 5; }
+  y += 3;
   if (iv.note) { doc.splitTextToSize(pdfSafe(iv.note), R - M).forEach(function (l) { doc.text(l, M, y); y += 5; }); y += 3; }
   // Positionen
   var cQ = 138, cP = 162;
@@ -870,6 +908,14 @@ function drawInvoice(doc, e) {
   font(8.5); doc.setTextColor(100); txt('Nicht mehrwertsteuerpflichtig.', M, y); doc.setTextColor(0); y += 10;
   // Zahlungsangaben
   font(10);
+  if (q) {
+    font(11, true); txt('Betrag von CHF ' + fmt(iv.total) + ' bar erhalten.', M, y); y += 14;
+    font(10); txt(fmtDate(iv.date) + (st.addr ? ', ' + st.addr.split(/\n/).pop().replace(/^\d{4}\s*/, '') : ''), M, y);
+    doc.setLineWidth(0.3); doc.line(110, y + 1, R, y + 1); y += 5;
+    font(8.5); doc.setTextColor(100); txt('Ort, Datum', M, y); txt(st.name || '', 110, y); doc.setTextColor(0); y += 10;
+    font(10); txt('Vielen Dank für Ihren Einkauf.', M, y);
+    return;
+  }
   if (st.iban) {
     txt('Bitte überweisen Sie den Betrag bis ' + fmtDate(iv.due) + ' auf folgendes Konto:', M, y); y += 6;
     var holder = st.holder || st.name || '';
@@ -887,7 +933,7 @@ async function buildInvoicePdf(e) {
   var n = doc.getNumberOfPages();
   for (var pg = 1; pg <= n; pg++) {
     doc.setPage(pg); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120);
-    doc.text(pdfSafe('Rechnung ' + invNoStr(e.invoice) + (n > 1 ? ' · Seite ' + pg + ' / ' + n : '')), 105, 288, { align: 'center' });
+    doc.text(pdfSafe((isQ(e.invoice) ? 'Quittung ' : 'Rechnung ') + invNoStr(e.invoice) + (n > 1 ? ' · Seite ' + pg + ' / ' + n : '')), 105, 288, { align: 'center' });
   }
   doc.setTextColor(0);
   return doc.output('blob');
@@ -1175,7 +1221,7 @@ async function buildPdf(archive) {
       });
       doc.setTextColor(0); y += 2; hline(y); y += 4;
       var ivd = e.invoice || e.invDoc;
-      if (ivd) { font(9); txt('Beleg: eigene Rechnung ' + invNoStr(ivd) + ' (Kopie auf der nächsten Seite)', M, y + 2); newPage(); drawInvoice(doc, e); }
+      if (ivd) { font(9); txt('Beleg: eigene ' + (isQ(ivd) ? 'Quittung ' : 'Rechnung ') + invNoStr(ivd) + ' (Kopie auf der nächsten Seite)', M, y + 2); newPage(); drawInvoice(doc, e); }
       if (!imgs.length) { if (!ivd) { font(11, true); doc.setTextColor(180, 0, 0); txt('Kein Beleg vorhanden.', M, y + 4); doc.setTextColor(0); } continue; }
       for (var k = 0; k < imgs.length; k++) {
         var rimg = await DB.get('images', imgs[k]);
@@ -1316,7 +1362,9 @@ function bind() {
     await setMeta('settings', S.settings); toast('Gespeichert'); $('#sIban').value = fmtIban(iban);
   };
   $('#backupBtn').onclick = makeBackup;
-  $('#invNew').onclick = openInvoiceForm;
+  $('#invNew').onclick = function () { openInvoiceForm('R'); };
+  $('#cashNew').onclick = function () { openInvoiceForm('Q'); };
+  $('#quickCash').onclick = function () { openInvoiceForm('Q'); };
   $('#iCancel').onclick = closeInvoiceForm;
   $('#iSave').onclick = function () { saveInvoice().catch(errBox); };
   $('#iAddItem').onclick = function () {

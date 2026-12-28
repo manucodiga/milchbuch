@@ -1,5 +1,5 @@
 // Offline-Cache. Nach Änderungen an der App die Versionsnummer erhöhen.
-var CACHE = 'milchbuch-v6';
+var CACHE = 'milchbuch-v7';
 var ASSETS = ['./', './index.html', './hilfe.html', './style.css', './app.js', './vendor/jspdf.umd.min.js',
   './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 
