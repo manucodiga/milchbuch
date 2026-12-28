@@ -774,6 +774,9 @@ function closeInvoiceForm() { $('#isheet').hidden = true; }
 async function nextInvNo(year, kind) {
   var max = 0;
   (await allInvoices()).forEach(function (e) { if (e.invoice.year === year && (e.invoice.kind || 'R') === kind && e.invoice.n > max) max = e.invoice.n; });
+  // Erste Nummer im Jahr: zufällig zwischen 100 und 899, danach fortlaufend.
+  // So sehen Kunden nicht, wie viele Rechnungen/Quittungen es schon gibt.
+  if (!max) return 100 + Math.floor(Math.random() * 800);
   return max + 1;
 }
 
