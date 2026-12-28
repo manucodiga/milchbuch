@@ -13,8 +13,10 @@ var TYPES = {
 };
 var CATS = {
   E: ['Verkäufe / Dienstleistungen', 'Übrige Erträge'],
-  A: ['Material / Waren / Fremdleistungen', 'Löhne / Personal', 'Miete / Raumkosten',
-      'Unterhalt / Reparaturen', 'Fahrzeug / Transport', 'Versicherungen / Gebühren', 'Energie',
+  A: ['Holzeinkauf: Liegendholz (frisch ab Wald)', 'Holzeinkauf: Brennholz getrocknet & gespalten',
+      'Treibstoff Diesel', 'Treibstoff Benzin',
+      'Material / Waren / Fremdleistungen', 'Löhne / Personal', 'Miete / Raumkosten',
+      'Unterhalt / Reparaturen', 'Fahrzeug / Transport (ohne Treibstoff)', 'Versicherungen / Gebühren', 'Energie',
       'Büro / Telefon / Internet', 'Software / IT', 'Werbung / Marketing', 'Reisen / Spesen',
       'Weiterbildung / Fachliteratur', 'Anschaffungen (Geräte, Mobiliar)',
       'AHV/IV/EO (eigene Beiträge)', 'Bankspesen / Zinsen', 'Übriger Aufwand'],

@@ -1,10 +1,13 @@
 // Offline-Cache. Nach Änderungen an der App die Versionsnummer erhöhen.
-var CACHE = 'milchbuch-v1';
+var CACHE = 'milchbuch-v2';
 var ASSETS = ['./', './index.html', './style.css', './app.js', './vendor/jspdf.umd.min.js',
   './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    // cache: 'reload' umgeht den HTTP-Cache, damit wirklich die neue Version gespeichert wird
+    return c.addAll(ASSETS.map(function (u) { return new Request(u, { cache: 'reload' }); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
