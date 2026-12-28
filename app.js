@@ -188,6 +188,15 @@ function balTotals(bal) {
   return { a: a, p: pz, ek: a - pz, any: any };
 }
 
+// Bereinigter Gewinn: Ergebnis nach Zahlungen, korrigiert um die Veränderung von
+// Vorräten (Holzlager), offenen Kundenrechnungen und offenen Lieferantenrechnungen
+function adjusted(result, bal, prev) {
+  bal = bal || {};
+  function d(k) { return (bal[k] || 0) - ((prev && prev[k]) || 0); }
+  var dv = d('vorraete'), dd = d('debitoren'), dk = d('kreditoren');
+  return { dv: dv, dd: dd, dk: dk, total: result + dv + dd - dk, prevMissing: !prev, any: !!(dv || dd || dk) };
+}
+
 // ---------------------------------------------------------------- Rendering: Liste
 function renderYearSel() {
   var ys = Object.keys(S.years).map(Number);
@@ -285,7 +294,16 @@ function renderYear() {
   $('#yStatus').textContent = closed ? '🔒 Abgeschlossen am ' + fmtDateTime(rec.closedAt) : 'Offen – Buchungen können noch geändert werden.';
   var c = compute(S.entries);
   var warn = c.noBeleg ? '<p class="banner">' + c.noBeleg + ' Buchung(en) ohne Beleg. Grundsätzlich braucht jede Buchung einen Beleg (Art. 957a Abs. 3 OR).</p>' : '';
-  $('#ySummary').innerHTML = warn + '<h3>Übersicht ' + y + ' (' + c.active.length + ' Buchungen)</h3>' + sumTable(c, true);
+  var prevB = S.years[y - 1] && S.years[y - 1].bal, adj = adjusted(c.result, rec.bal, prevB);
+  var adjH = '<table class="sum"><tr class="hd"><td>Bereinigter Gewinn (für die Steuererklärung)</td><td></td></tr>' +
+    '<tr><td>' + (c.result < 0 ? 'Verlust' : 'Gewinn') + ' nach Zahlungen</td><td class="n">' + fmt(c.result) + '</td></tr>' +
+    '<tr><td>Veränderung Vorräte / Holzlager</td><td class="n">' + fmt(adj.dv) + '</td></tr>' +
+    '<tr><td>Veränderung offene Kundenrechnungen</td><td class="n">' + fmt(adj.dd) + '</td></tr>' +
+    '<tr><td>Veränderung offene Lieferantenrechnungen</td><td class="n">' + fmt(-adj.dk) + '</td></tr>' +
+    '<tr class="tot"><td>Bereinigter ' + (adj.total < 0 ? 'Verlust' : 'Gewinn') + '</td><td class="n">' + fmt(adj.total) + '</td></tr></table>' +
+    '<p class="small muted">Berechnet aus dem gespeicherten Vermögensstand 31.12.' + (y - 1) + ' und 31.12.' + y + '.' +
+    (adj.prevMissing ? ' <b>Vermögensstand ' + (y - 1) + ' fehlt – Anfangsbestände gelten als 0.</b> Wähle oben das Jahr ' + (y - 1) + ', um ihn zu erfassen.' : '') + '</p>';
+  $('#ySummary').innerHTML = warn + '<h3>Übersicht ' + y + ' (' + c.active.length + ' Buchungen)</h3>' + sumTable(c, true) + adjH;
 
   var prev = S.years[y - 1] && S.years[y - 1].bal;
   var bal = rec.bal || {};
@@ -801,6 +819,23 @@ async function buildPdf(archive) {
     brow('Total Passiven', tp.p, tb.p, true, true); y += 2;
     brow('Eigenkapital (Aktiven – Passiven)', tp.ek, tb.ek, true, true);
   }
+
+  // --- Bereinigter Gewinn
+  var adj = adjusted(c.result, bal, prev);
+  h2('Bereinigter Gewinn (für die Steuererklärung)');
+  row((c.result < 0 ? 'Verlust' : 'Gewinn') + ' nach Zahlungen (Erfolgsrechnung oben)', c.result);
+  row('+ Zunahme / - Abnahme Vorräte (Holzlager)', adj.dv);
+  row('+ Zunahme / - Abnahme offene Kundenrechnungen', adj.dd);
+  row('- Zunahme / + Abnahme offene Lieferantenrechnungen', -adj.dk);
+  y += 1; font(11, true); need(8);
+  doc.setLineWidth(0.5); doc.line(M, y - 4, R, y - 4);
+  txt('Bereinigter ' + (adj.total < 0 ? 'Verlust ' : 'Gewinn ') + y0, M, y); txt(fmt(adj.total), R, y, { align: 'right' }); y += 6;
+  font(8); doc.setTextColor(100);
+  [ 'Veränderung = Stand 31.12.' + y0 + ' minus Stand 31.12.' + (y0 - 1) + ' gemäss Vermögensstand. Vorräte zum Einkaufspreis bewertet.',
+    'Anschaffungen (Geräte, Fahrzeuge) sind als Ausgabe enthalten; allfällige Abschreibungen regelt die Steuererklärung.' ]
+    .concat(adj.prevMissing ? ['ACHTUNG: Vermögensstand per 31.12.' + (y0 - 1) + ' nicht erfasst - Anfangsbestände als 0 angenommen.'] : [])
+    .forEach(function (l) { need(5); if (l.indexOf('ACHTUNG') === 0) doc.setTextColor(180, 0, 0); txt(l, M, y); y += 4; });
+  doc.setTextColor(0); y += 2;
 
   // --- Offene Rechnungen per 31.12.
   var oa = openAt(await DB.all('entries'), y0 + '-12-31');

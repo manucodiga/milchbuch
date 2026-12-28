@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1f6f5c">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Milchbuch – Anleitung</title>
+<style>
+:root { --bg:#f3f4f2; --fg:#1d2421; --muted:#6b7570; --card:#fff; --line:#dfe3e0; --accent:#1f6f5c; --accent-fg:#fff; --warn-bg:#fff4d6; --warn-fg:#6b4e00; --info-bg:#e6f2ee; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#121614; --fg:#e8ece9; --muted:#9aa49f; --card:#1d2320; --line:#2e3632; --accent:#3fa98d; --accent-fg:#0b1512; --warn-bg:#3a3011; --warn-fg:#f3d784; --info-bg:#17302a; }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-text-size-adjust:100%;
+  padding: env(safe-area-inset-top) 0 calc(24px + env(safe-area-inset-bottom)); }
+.top { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; align-items:center; gap:12px; padding-top: calc(10px + env(safe-area-inset-top)); margin-top: calc(-1 * env(safe-area-inset-top)); }
+.top a { color:var(--accent); text-decoration:none; font-weight:600; white-space:nowrap; }
+.top b { flex:1; text-align:center; margin-right:60px; }
+main { max-width:680px; margin:0 auto; padding:8px 16px; }
+h1 { font-size:24px; margin:16px 0 4px; }
+h2 { font-size:20px; margin:32px 0 8px; padding-top:8px; border-top:2px solid var(--line); scroll-margin-top:60px; }
+h3 { font-size:17px; margin:20px 0 6px; scroll-margin-top:60px; }
+p, li { margin:6px 0; }
+ul, ol { padding-left:22px; }
+a { color:var(--accent); }
+.muted { color:var(--muted); }
+.toc { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+.toc ol { margin:0; padding-left:20px; }
+.toc li { margin:3px 0; }
+.box { border-radius:10px; padding:10px 12px; margin:12px 0; font-size:15px; }
+.tip { background:var(--info-bg); }
+.warn { background:var(--warn-bg); color:var(--warn-fg); }
+.btnlike { display:inline-block; background:var(--card); border:1px solid var(--line); border-radius:7px; padding:0 6px; font-size:14px; white-space:nowrap; }
+table { width:100%; border-collapse:collapse; font-size:14px; margin:10px 0; background:var(--card); border-radius:8px; overflow:hidden; }
+th, td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); }
+th { background:var(--line); }
+td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+tr.tot td { font-weight:700; }
+.calc td { border:0; padding:3px 8px; }
+.calc tr.tot td { border-top:1px solid var(--fg); }
+.foot { margin-top:40px; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="top"><a href="./">‹ Zur App</a><b>Anleitung</b></div>
+<main>
+
+<h1>Milchbuch – Anleitung</h1>
+<p class="muted">Einfache Buchhaltung für Einzelunternehmen in der Schweiz. Diese Anleitung ist auch offline verfügbar.</p>
+
+<nav class="toc">
+<ol>
+  <li><a href="#grundidee">Die Grundidee in 2 Minuten</a></li>
+  <li><a href="#start">Erste Schritte</a></li>
+  <li><a href="#buchen">Einnahmen und Ausgaben erfassen</a></li>
+  <li><a href="#kategorien">Kategorien</a></li>
+  <li><a href="#offen">Offene Rechnungen und Teilzahlungen</a></li>
+  <li><a href="#privat">Privat und Geschäft trennen</a></li>
+  <li><a href="#korrigieren">Korrigieren und Stornieren</a></li>
+  <li><a href="#abschluss">Jahresabschluss Schritt für Schritt</a></li>
+  <li><a href="#bereinigt">Der bereinigte Gewinn</a></li>
+  <li><a href="#erstesjahr">Das erste Jahr: Anfangsbestand erfassen</a></li>
+  <li><a href="#steuern">Steuererklärung</a></li>
+  <li><a href="#backup">Backup, Proton Drive und neues iPhone</a></li>
+  <li><a href="#aufbewahren">Aufbewahren (10 Jahre)</a></li>
+  <li><a href="#faq">Häufige Fragen</a></li>
+  <li><a href="#gesetz">Gesetzliche Grundlagen</a></li>
+  <li><a href="#grenzen">Was die App nicht kann</a></li>
+</ol>
+</nav>
+
+<h2 id="grundidee">1. Die Grundidee in 2 Minuten</h2>
+<p>Als Einzelunternehmen mit weniger als CHF 500'000 Umsatz brauchst du keine doppelte Buchhaltung. Es reicht eine <b>Milchbuchrechnung</b>, also eine saubere Liste aller Einnahmen und Ausgaben mit Belegen, und einmal im Jahr der <b>Vermögensstand</b> (was hat das Geschäft am 31.12., was schuldet es).</p>
+<p>Die drei wichtigsten Regeln:</p>
+<ol>
+  <li><b>Jede Buchung hat einen Beleg.</b> Quittung oder Rechnung fotografieren, fertig.</li>
+  <li><b>Gebucht wird, wenn Geld fliesst.</b> Das Datum ist das Zahlungsdatum, nicht das Rechnungsdatum. Eine Rechnung, die noch nicht bezahlt ist, erfasst du als <a href="#offen">offene Rechnung</a>.</li>
+  <li><b>Geschäft und Privat trennen.</b> Nur Geschäftliches gehört in die Buchhaltung.</li>
+</ol>
+<div class="box tip">Alle Daten liegen <b>nur auf deinem iPhone</b>. Auf dem Server liegt nur der Programmcode. Darum ist das <a href="#backup">Backup</a> so wichtig.</div>
+
+<h2 id="start">2. Erste Schritte</h2>
+<ol>
+  <li><b>App installieren:</b> Die Adresse der App in <b>Safari</b> öffnen → unten <span class="btnlike">⋯</span> → <b>Teilen</b> → <b>Zum Home-Bildschirm</b> → «Als Web-App öffnen» eingeschaltet lassen → Hinzufügen. Die App immer über dieses Symbol öffnen.</li>
+  <li><b>Einstellungen ausfüllen:</b> Tab <span class="btnlike">Einstellungen</span> → Name, Geschäftsname, Adresse → Speichern. Diese Angaben stehen auf den PDFs.</li>
+  <li><b>Proton Drive einrichten</b> (einmalig): App Proton Drive installieren → in der <i>Dateien</i>-App unter Durchsuchen → <span class="btnlike">⋯</span> → Bearbeiten → Proton Drive einschalten → dort einen Ordner <code>Milchbuch</code> mit den Unterordnern <code>Backups</code> und <code>Archiv</code> anlegen.</li>
+  <li><b>Erstes Backup</b> machen, damit du den Ablauf kennst (siehe <a href="#backup">Kapitel 12</a>).</li>
+  <li>Startest du neu mit der App und hast schon Holz am Lager? Dann lies <a href="#erstesjahr">Kapitel 10</a>.</li>
+</ol>
+<p><b>Updates:</b> Wenn eine neue Version veröffentlicht wurde, lädt die App sie beim Öffnen im Hintergrund. Beim nächsten Öffnen ist sie aktiv. Also einfach die App einmal ganz schliessen und wieder öffnen.</p>
+
+<h2 id="buchen">3. Einnahmen und Ausgaben erfassen</h2>
+<h3>Der schnellste Weg: Beleg fotografieren</h3>
+<ol>
+  <li>Auf der Startseite <span class="btnlike">📷 Beleg fotografieren</span> tippen. Die Kamera öffnet sich direkt.</li>
+  <li>Quittung fotografieren und «Foto verwenden» tippen.</li>
+  <li>Das Formular öffnet sich mit dem Foto. Ausfüllen:
+    <ul>
+      <li><b>Art:</b> Ausgabe ist voreingestellt. Für Geld von einem Kunden: <i>Einnahme</i>.</li>
+      <li><b>Betrag</b> in CHF. Komma oder Punkt gehen beide, Apostroph für Tausender ist erlaubt (1'250.50).</li>
+      <li><b>Datum:</b> Das ist das Zahlungsdatum. Voreingestellt ist heute.</li>
+      <li><b>Titel:</b> Bei wem bzw. von wem, z.&nbsp;B. «Agrola Tankstelle» oder «Kunde Meier». Titel, die du schon verwendet hast, werden vorgeschlagen. Wählst du einen, werden auch Kategorie und Zahlungsart vom letzten Mal übernommen.</li>
+      <li><b>Kategorie:</b> siehe <a href="#kategorien">Kapitel 4</a>.</li>
+      <li><b>Bezahlt über:</b> Bank / Karte / Twint oder Bar.</li>
+      <li><b>Beschreibung</b> (freiwillig): Was genau? Bei Holz z.&nbsp;B. «6 Ster Buche, Forst Hinterwald». Bei Spesen: Anlass, mit wem.</li>
+    </ul>
+  </li>
+  <li>Oben rechts auf <b>Sichern</b> tippen. Die Buchung bekommt automatisch eine <b>Belegnummer</b> (z.&nbsp;B. 2027-014).</li>
+</ol>
+<div class="box tip"><b>Tipp:</b> Hast du die Papierquittung noch und willst sie behalten, schreib die Belegnummer darauf. Nötig ist das nicht, das Foto genügt als Beleg.</div>
+<h3>Ohne Kamera</h3>
+<p><span class="btnlike">− Ausgabe</span> oder <span class="btnlike">+ Einnahme</span> öffnet das leere Formular. Mit <span class="btnlike">📷 Foto</span> nimmst du ein Foto auf, mit <span class="btnlike">🖼 Bild wählen</span> nimmst du eines aus der Fotomediathek, z.&nbsp;B. einen Screenshot.</p>
+<h3>Mehrere Seiten</h3>
+<p>Eine Rechnung über mehrere Seiten? Einfach mehrere Fotos zur gleichen Buchung hinzufügen. Tippen auf ein Vorschaubild zeigt es gross, ✕ entfernt es.</p>
+<h3>Rechnung als PDF per E-Mail</h3>
+<p>Öffne das PDF, mach einen Screenshot (Seitentaste + Lauter-Taste) und füge ihn mit <span class="btnlike">🖼 Bild wählen</span> an. Bei mehreren Seiten einen Screenshot pro Seite.</p>
+<h3>Ohne Beleg</h3>
+<p>Die App fragt nach, wenn du ohne Foto speichern willst. Das ist erlaubt (z.&nbsp;B. wenn der Beleg noch fehlt), sollte aber die Ausnahme sein. Im Abschluss siehst du, wie viele Buchungen noch keinen Beleg haben. Den Beleg kannst du jederzeit nachträglich hinzufügen.</p>
+
+<h2 id="kategorien">4. Kategorien</h2>
+<p>Die Kategorien sorgen dafür, dass der Abschluss die Ausgaben sinnvoll gruppiert, so wie es die Steuerformulare verlangen.</p>
+<table>
+<tr><th>Kategorie</th><th>Wofür</th></tr>
+<tr><td>Holzeinkauf: Liegendholz (frisch ab Wald)</td><td>Rundholz/Liegendholz, das du selbst aufrüstest und trocknest.</td></tr>
+<tr><td>Holzeinkauf: Brennholz getrocknet &amp; gespalten</td><td>Fertiges Brennholz, das du weiterverkaufst.</td></tr>
+<tr><td>Treibstoff Diesel / Treibstoff Benzin</td><td>Tanken für Fahrzeuge und Maschinen (Traktor, Spalter, Motorsäge). Nur der geschäftliche Anteil.</td></tr>
+<tr><td>Fahrzeug / Transport (ohne Treibstoff)</td><td>Service, Reifen, Versicherung des Fahrzeugs, Transportkosten, Anhängermiete.</td></tr>
+<tr><td>Unterhalt / Reparaturen</td><td>Reparatur von Spalter, Säge, Werkzeug.</td></tr>
+<tr><td>Anschaffungen (Geräte, Mobiliar)</td><td>Grössere Käufe, die mehrere Jahre halten (z.&nbsp;B. neue Motorsäge, Spalter).</td></tr>
+<tr><td>Material / Waren / Fremdleistungen</td><td>Netze, Säcke, Kettenöl, Arbeit von Dritten.</td></tr>
+<tr><td>AHV/IV/EO (eigene Beiträge)</td><td>Rechnungen der SVA bzw. Ausgleichskasse.</td></tr>
+<tr><td>Übrige</td><td>Miete, Versicherungen, Telefon, Werbung, Bankspesen usw., sinngemäss.</td></tr>
+</table>
+<p>Bei den Einnahmen gibt es «Verkäufe / Dienstleistungen» und «Übrige Erträge».</p>
+
+<h2 id="offen">5. Offene Rechnungen und Teilzahlungen</h2>
+<p>Kommt eine Rechnung, die du erst später bezahlst, erfasst du sie trotzdem sofort. Dann kannst du das Papier entsorgen und vergisst nichts.</p>
+<h3>Rechnung erfassen</h3>
+<ol>
+  <li><span class="btnlike">🧾 Rechnung erhalten – noch nicht bezahlt</span> tippen und die Rechnung fotografieren.</li>
+  <li>Betrag, <b>Rechnungsdatum</b>, optional <b>Zahlbar bis</b>, Titel und Kategorie ausfüllen, dann Sichern.</li>
+  <li>Die Rechnung erscheint auf der Startseite unter <b>Offene Rechnungen</b>. Überfällige Rechnungen sind rot. Sie zählen <b>noch nicht</b> als Ausgabe.</li>
+</ol>
+<h3>Bezahlen</h3>
+<ol>
+  <li>Bei der offenen Rechnung auf <span class="btnlike">Bezahlt</span> tippen.</li>
+  <li>Zahlungsdatum, Betrag und Bank/Bar bestätigen.</li>
+  <li>Erst jetzt wird daraus eine Ausgabe mit Belegnummer, im Jahr der Zahlung.</li>
+</ol>
+<h3>Teilzahlungen (z.&nbsp;B. Raten an die SVA)</h3>
+<p>Beim Bezahlen einfach einen kleineren Betrag eingeben. Die Rate wird als eigene Ausgabe gebucht (mit Kopie des Rechnungsfotos), der Rest bleibt offen. Alle Raten sind bei der Rechnung protokolliert.</p>
+<h3>Rechnungen an deine Kunden</h3>
+<p>Wenn du Brennholz auf Rechnung lieferst: <span class="btnlike">+ Einnahme</span> → Status <b>Noch offen</b> → Foto oder Kopie der Rechnung, Betrag, Rechnungsdatum. Wenn das Geld eingeht, tippst du auf <span class="btnlike">Erhalten</span>.</p>
+<h3>Rechnung fällt weg</h3>
+<p>Wird eine offene Rechnung annulliert oder gutgeschrieben: Rechnung öffnen → <b>Buchung stornieren</b>.</p>
+<div class="box tip"><b>SVA-Rechnung und du kannst gerade nicht zahlen?</b> Ruf die SVA <b>vor Ablauf der Frist</b> an und frag nach Ratenzahlung oder Zahlungsaufschub. Ohne Absprache kommen Verzugszinsen und später die Betreibung dazu.</div>
+
+<h2 id="privat">6. Privat und Geschäft trennen</h2>
+<ul>
+  <li><b>Privatbezug:</b> Du nimmst Geld aus dem Geschäft fürs Private, z.&nbsp;B. eine Überweisung vom Geschäfts- aufs Privatkonto. Das ist <i>keine</i> Ausgabe.</li>
+  <li><b>Privateinlage:</b> Du legst privates Geld ins Geschäft. Das ist <i>keine</i> Einnahme.</li>
+  <li><b>Geschäftliches privat bezahlt</b> (z.&nbsp;B. Diesel mit der privaten Karte): ganz normal als Ausgabe erfassen.</li>
+  <li><b>Gemischte Kosten</b> (z.&nbsp;B. Handyabo halb privat, Auto auch privat genutzt): nur den geschäftlichen Anteil als Betrag erfassen und in der Beschreibung festhalten, z.&nbsp;B. «50 % von CHF 60.–».</li>
+</ul>
+<p>Hast du kein separates Geschäftskonto, brauchst du Privatbezug und Privateinlage kaum.</p>
+
+<h2 id="korrigieren">7. Korrigieren und Stornieren</h2>
+<ul>
+  <li><b>Korrigieren:</b> Buchung in der Liste antippen, ändern, Sichern. Jede Änderung wird mit Zeitpunkt und altem Wert im <b>Änderungsprotokoll</b> festgehalten. Das verlangt das Gesetz (Nachvollziehbarkeit).</li>
+  <li><b>Stornieren statt löschen:</b> Eine falsche Buchung öffnen → <b>Buchung stornieren</b>. Sie bleibt durchgestrichen sichtbar, zählt aber nicht mehr. Belegnummern werden nie neu vergeben.</li>
+  <li><b>Abgeschlossenes Jahr:</b> Buchungen lassen sich nur noch ansehen. Wieder öffnen geht nur mit Begründung, und das wird protokolliert.</li>
+  <li><b>Suchen:</b> Das Suchfeld über der Liste findet Titel, Belegnummern, Beträge, Kategorien und Daten.</li>
+</ul>
+
+<h2 id="abschluss">8. Jahresabschluss Schritt für Schritt</h2>
+<p>Am besten in den ersten Januartagen. Das Vorjahr ist in der Jahresauswahl oben immer verfügbar.</p>
+<ol>
+  <li><b>Vollständigkeit prüfen:</b> Fehlen Buchungen? Gibt es Buchungen ohne Beleg? (Der Abschluss zeigt die Anzahl.)</li>
+  <li><b>Holzlager zählen</b> (Inventur) per 31.12.: wie viele Ster von welcher Sorte. Bewertet wird zum <b>Einkaufspreis</b>, nicht zum Verkaufspreis. Bei selbst aufgerüstetem Holz: der Einkaufspreis des Liegendholzes. Schreib eine kurze <b>Inventarliste</b> (Datum, Sorte, Menge, Preis pro Ster, Total, Unterschrift), fotografiere sie und leg sie in Proton Drive unter <code>Milchbuch/Archiv/&lt;Jahr&gt;</code> ab.</li>
+  <li><b>Vermögensstand eintragen:</b> Tab <span class="btnlike">Abschluss</span>, oben das richtige Jahr wählen:
+    <ul>
+      <li><b>Kasse:</b> Bargeld des Geschäfts am 31.12.</li>
+      <li><b>Bank / Post:</b> Kontostand des Geschäftskontos laut Kontoauszug per 31.12.</li>
+      <li><b>Offene Kundenrechnungen</b> und <b>Offene Rechnungen von Lieferanten:</b> werden aus den offenen Rechnungen automatisch vorgeschlagen.</li>
+      <li><b>Vorräte:</b> Total deiner Inventarliste.</li>
+      <li><b>Geräte, Fahrzeuge (Restwert):</b> grob geschätzter heutiger Wert von Spalter, Säge, Anhänger usw.</li>
+      <li><b>Darlehen / Kredite:</b> Geschäftsschulden.</li>
+    </ul>
+    Dann <b>Vermögensstand speichern</b>.</li>
+  <li><b>Kontrollieren:</b> Die Übersicht zeigt Gewinn und <a href="#bereinigt">bereinigten Gewinn</a>.</li>
+  <li><b>Steuer-PDF</b> erstellen und durchlesen.</li>
+  <li><b>Jahr abschliessen.</b> Danach ist das Jahr gesperrt.</li>
+  <li><b>Archiv-PDF</b> erstellen (enthält alle Belege) → In Dateien sichern → Proton Drive → <code>Milchbuch/Archiv</code>.</li>
+  <li><b>Backup</b> erstellen.</li>
+  <li>Das Steuer-PDF unterschreiben, falls du es ausdruckst, und der Steuererklärung beilegen.</li>
+</ol>
+
+<h2 id="bereinigt">9. Der bereinigte Gewinn</h2>
+<p>Die App rechnet zuerst ganz einfach: <b>Einnahmen minus Ausgaben</b>, so wie das Geld geflossen ist. Für die Steuern zählt aber, was du im Jahr wirklich verdient hast. Darum wird dieser Gewinn um drei Dinge korrigiert:</p>
+<ul>
+  <li><b>Holzlager (Vorräte):</b> Kaufst du im Herbst viel Holz und verkaufst es erst nächstes Jahr, hast du das Geld schon ausgegeben, aber das Holz ist noch da. Ist das Lager am Jahresende grösser als am Anfang, wird die Differenz zum Gewinn <b>dazugezählt</b>. Ist es kleiner, wird sie <b>abgezogen</b>.</li>
+  <li><b>Offene Kundenrechnungen:</b> Geld, das dir zusteht, aber noch nicht eingegangen ist. Zunahme zählt dazu, Abnahme wird abgezogen.</li>
+  <li><b>Offene Lieferantenrechnungen:</b> Rechnungen, die du noch bezahlen musst. Zunahme wird abgezogen, Abnahme zählt dazu.</li>
+</ul>
+<p>Beispiel:</p>
+<table class="calc">
+<tr><td>Gewinn nach Zahlungen</td><td class="n">12'000.00</td></tr>
+<tr><td>Holzlager 31.12. Vorjahr CHF 1'600, 31.12. dieses Jahr CHF 2'400 → Zunahme</td><td class="n">+ 800.00</td></tr>
+<tr><td>Offene Kundenrechnungen: Vorjahr 0, jetzt 500 → Zunahme</td><td class="n">+ 500.00</td></tr>
+<tr><td>Offene SVA-Rechnung: Vorjahr 0, jetzt 800 → Zunahme</td><td class="n">− 800.00</td></tr>
+<tr class="tot"><td>Bereinigter Gewinn</td><td class="n">12'500.00</td></tr>
+</table>
+<p>Damit das stimmt, braucht die App den Vermögensstand <b>beider</b> Jahresenden. Fehlt der des Vorjahres, steht ein Warnhinweis im PDF.</p>
+<div class="box tip">Anschaffungen wie eine neue Motorsäge sind voll als Ausgabe enthalten. Ob du sie stattdessen über mehrere Jahre abschreiben musst oder willst, regelst du in der Steuererklärung. Die App rechnet hier nichts automatisch.</div>
+
+<h2 id="erstesjahr">10. Das erste Jahr: Anfangsbestand erfassen</h2>
+<p>Beginnst du die App am 1. Januar zu nutzen, hast aber noch Holz, Geld auf dem Konto oder offene Rechnungen vom Vorjahr:</p>
+<ol>
+  <li>Oben das <b>Vorjahr</b> wählen (z.&nbsp;B. 2026), Tab <span class="btnlike">Abschluss</span>.</li>
+  <li>Den <b>Vermögensstand per 31.12. des Vorjahres</b> eintragen: Holzlager (Inventarliste!), Kasse, Bank, Geräte, Schulden. Speichern.</li>
+  <li>Noch nicht bezahlte Rechnungen vom Vorjahr als <a href="#offen">offene Rechnungen</a> erfassen, mit dem alten Rechnungsdatum.</li>
+  <li>Fertig. Ab jetzt wieder das aktuelle Jahr wählen.</li>
+</ol>
+<div class="box warn"><b>Wichtig:</b> Holz, das du im Vorjahr gekauft hast, erfasst du <b>nicht</b> nochmals als Ausgabe. Das war eine Ausgabe des Vorjahres. Wenn du es verkaufst, ist das eine normale Einnahme.</div>
+
+<h2 id="steuern">11. Steuererklärung</h2>
+<ul>
+  <li>Leg der Steuererklärung das <b>Steuer-PDF</b> bei. Es enthält Erfolgsrechnung, Privatbezüge und -einlagen, Vermögensstand, bereinigten Gewinn, die offenen Rechnungen und das Buchungsjournal. Genau das verlangt das Gesetz von Selbständigen ohne kaufmännische Buchhaltung.</li>
+  <li>Viele Kantone haben ein Formular «Hilfsblatt / Fragebogen für Selbständigerwerbende». Übertrag die Zahlen aus dem PDF dorthin: Ertrag (Total Einnahmen), Aufwand nach Kategorien, Warenvorräte Anfang/Ende, Debitoren/Kreditoren.</li>
+  <li>Als Einkommen aus selbständiger Tätigkeit gilt der <b>bereinigte Gewinn</b>, allenfalls noch mit Korrekturen, die das Formular verlangt (z.&nbsp;B. Abschreibungen, Privatanteile).</li>
+  <li><b>Warenreserve:</b> Viele Kantone akzeptieren, dass das Warenlager steuerlich bis zu einem Drittel tiefer bewertet wird. Frag beim Steueramt nach, ob und wie das bei dir gilt.</li>
+  <li>Die Steuerverwaltung meldet dein Einkommen der Ausgleichskasse (SVA). Daraus berechnet diese deine AHV-Beiträge.</li>
+</ul>
+
+<h2 id="backup">12. Backup, Proton Drive und neues iPhone</h2>
+<div class="box warn">Die Daten liegen nur auf dem iPhone. Löschst du das App-Symbol oder die Safari-Websitedaten, sind sie weg. Die App erinnert dich, wenn das letzte Backup älter als 14 Tage ist.</div>
+<h3>Backup erstellen</h3>
+<ol>
+  <li>Tab <span class="btnlike">Einstellungen</span> → <b>Backup erstellen</b>.</li>
+  <li><b>Teilen / Sichern …</b> → <b>In Dateien sichern</b>.</li>
+  <li>Unter <i>Orte</i> <b>Proton Drive</b> → <code>Milchbuch/Backups</code> → Sichern. Beim nächsten Mal schlägt iOS den Ordner selbst vor.</li>
+</ol>
+<p>Die Backup-Datei enthält alle Buchungen und Fotos. Alte Backups kannst du nach einer Weile löschen. Behalte aber immer ein paar und eines pro abgeschlossenem Jahr.</p>
+<p>Erscheint Proton Drive nicht: die Proton-Drive-App einmal öffnen und entsperren, dann nochmals versuchen.</p>
+<h3>Wiederherstellen / neues iPhone</h3>
+<ol>
+  <li>App auf dem neuen iPhone installieren (siehe <a href="#start">Erste Schritte</a>).</li>
+  <li><span class="btnlike">Einstellungen</span> → <b>Backup einlesen …</b> → Proton Drive → neuste Backup-Datei wählen → Einlesen.</li>
+</ol>
+
+<h2 id="aufbewahren">13. Aufbewahren (10 Jahre)</h2>
+<p>Buchhaltung und Belege müssen <b>10 Jahre</b> aufbewahrt werden, elektronisch ist erlaubt. Pro Jahr gehören ins Archiv:</p>
+<ul>
+  <li>das <b>Archiv-PDF</b> (alle Buchungen mit Belegen, Änderungsprotokoll),</li>
+  <li>das <b>Steuer-PDF</b>,</li>
+  <li>die <b>Inventarliste</b> des Holzlagers,</li>
+  <li>die Kontoauszüge per 31.12.</li>
+</ul>
+<p>Leg alles in Proton Drive unter <code>Milchbuch/Archiv/&lt;Jahr&gt;</code> ab <b>und</b> mach eine zweite Kopie an einem anderen Ort, z.&nbsp;B. auf einem USB-Stick. Papierquittungen musst du nicht aufbewahren, wenn das Foto gut lesbar ist.</p>
+
+<h2 id="faq">14. Häufige Fragen</h2>
+<h3>Ich habe eine Buchung im falschen Jahr erfasst.</h3>
+<p>Buchung öffnen, Datum korrigieren, Sichern. Sie wandert ins richtige Jahr und bekommt dort eine neue Belegnummer. Die Änderung wird protokolliert. Ist das Jahr schon abgeschlossen, musst du es zuerst wieder öffnen.</p>
+<h3>Ich habe beim Händler bar bezahlt und keine Quittung bekommen.</h3>
+<p>Schreib selbst einen Eigenbeleg (Datum, Betrag, wofür, bei wem, Grund ohne Quittung, Unterschrift), fotografiere ihn und erfasse damit die Ausgabe. Eigenbelege sollten aber die Ausnahme bleiben.</p>
+<h3>Ein Kunde zahlt bar beim Abholen.</h3>
+<p>Einnahme mit «Bar» erfassen. Als Beleg z.&nbsp;B. ein Foto der Quittung, die du ihm ausstellst, oder deines Quittungsblocks.</p>
+<h3>Ich tanke für Geschäft und Privat gemeinsam.</h3>
+<p>Nur den geschäftlichen Anteil erfassen und die Aufteilung in der Beschreibung notieren, z.&nbsp;B. «Traktor 40 l von 55 l».</p>
+<h3>Die App zeigt die neuen Funktionen nicht.</h3>
+<p>App ganz schliessen (vom unteren Rand hochwischen und die App wegschieben) und wieder öffnen, eventuell zweimal.</p>
+<h3>Funktioniert die App ohne Internet?</h3>
+<p>Ja. Sie ist nach dem ersten Öffnen offline verfügbar. Nur für Updates braucht sie Internet.</p>
+<h3>Wie viel Speicher braucht das?</h3>
+<p>Ein Belegfoto braucht etwa 200–400 KB, 1000 Belege also rund 300 MB. Den aktuellen Verbrauch siehst du unter Einstellungen.</p>
+
+<h2 id="gesetz">15. Gesetzliche Grundlagen</h2>
+<table>
+<tr><th>Vorschrift</th><th>Inhalt</th></tr>
+<tr><td>Art. 957 Abs. 2 OR</td><td>Einzelunternehmen mit weniger als CHF 500'000 Umsatz führen nur Buch über Einnahmen, Ausgaben und Vermögenslage.</td></tr>
+<tr><td>Art. 957a OR</td><td>Grundsätze: vollständig, wahrheitsgetreu, systematisch, keine Buchung ohne Beleg, klar und nachprüfbar.</td></tr>
+<tr><td>Art. 958f OR</td><td>Bücher und Belege 10 Jahre aufbewahren, elektronisch zulässig.</td></tr>
+<tr><td>GeBüV</td><td>Elektronische Unterlagen: unverändert, nachvollziehbar und lesbar aufbewahren.</td></tr>
+<tr><td>Art. 125 Abs. 2 DBG / Art. 42 Abs. 3 StHG</td><td>Selbständige ohne kaufmännische Buchhaltung legen der Steuererklärung Aufstellungen über Aktiven und Passiven, Einnahmen und Ausgaben sowie Privatentnahmen und -einlagen bei.</td></tr>
+<tr><td>Art. 10 MWSTG</td><td>MWST-Pflicht erst ab CHF 100'000 Umsatz pro Jahr.</td></tr>
+</table>
+<p class="muted">Zusammenfassung ohne Gewähr, keine Rechts- oder Steuerberatung. Bei Unsicherheit beim kantonalen Steueramt nachfragen, die Auskunft ist kostenlos.</p>
+
+<h2 id="grenzen">16. Was die App nicht kann</h2>
+<ul>
+  <li><b>MWST:</b> Ab CHF 100'000 Umsatz reicht die App nicht mehr.</li>
+  <li><b>Abschreibungen</b> berechnet sie nicht automatisch.</li>
+  <li><b>Rechnungen schreiben</b> kann sie nicht. Sie verwaltet nur Rechnungen, die du anderswo erstellt hast.</li>
+  <li><b>Mehrere Geräte:</b> Die Daten liegen auf einem iPhone. Andere Geräte nur über Backup/Import.</li>
+  <li><b>PDF-Belege</b> werden als Bild (Screenshot) gespeichert.</li>
+</ul>
+
+<p class="foot">Milchbuch ist Open Source (MIT-Lizenz). Quellcode und Weiterentwicklung: <a href="https://github.com/manucodiga/milchbuch">github.com/manucodiga/milchbuch</a></p>
+<p><a href="./">‹ Zurück zur App</a></p>
+</main>
+</body>
+</html>

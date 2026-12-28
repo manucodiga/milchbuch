@@ -1,6 +1,6 @@
 // Offline-Cache. Nach Änderungen an der App die Versionsnummer erhöhen.
-var CACHE = 'milchbuch-v4';
-var ASSETS = ['./', './index.html', './style.css', './app.js', './vendor/jspdf.umd.min.js',
+var CACHE = 'milchbuch-v5';
+var ASSETS = ['./', './index.html', './hilfe.html', './style.css', './app.js', './vendor/jspdf.umd.min.js',
   './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
