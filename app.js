@@ -502,6 +502,7 @@ function openForm(entry, type, status) {
   $('#fPay').classList.toggle('disabled', lk);
   $('#fCam').hidden = lk; $('#fLib').hidden = lk; $('#fSave').hidden = lk;
   $('#fStorno').hidden = !entry || lk;
+  $('#fRepeat').hidden = !entry || entry.status === 'open' || !!entry.invoice;
   $('#fLocked').hidden = !lk;
   if (lk) $('#fLocked').textContent = entry.status === 'storno' ? 'Diese Buchung wurde am ' + fmtDateTime(entry.stornoAt) + ' storniert.' : 'Das Jahr ' + entry.year + ' ist abgeschlossen – nur Ansicht.';
   $('#fCancel').textContent = lk ? 'Schliessen' : 'Abbrechen';
@@ -511,6 +512,19 @@ function openForm(entry, type, status) {
   $('.sheet-body').scrollTop = 0;
 }
 function closeForm() { $('#sheet').hidden = true; S.edit = null; S.fImgs = []; }
+
+// Wiederkehrende Zahlungen (Miete, Versicherung, Abo): neue Buchung mit gleichen Angaben, Datum heute, ohne Beleg
+function repeatEntry() {
+  var src = S.edit; if (!src) return;
+  closeForm();
+  openForm(null, src.type, 'paid');
+  $('#fAmount').value = fmt(src.amount);
+  $('#fTitle').value = src.title.replace(/ \(Teilzahlung\)$/, '');
+  $('#fDesc').value = src.desc || '';
+  fillCats(src.type, src.category); S.fCatTouched = true;
+  S.fPay = src.pay || 'bank'; setSeg('#fPay', S.fPay);
+  toast('Kopie erstellt – Datum, Titel prüfen und Beleg anhängen');
+}
 
 async function nextNr(year) {
   var all = await DB.byYear(year), max = 0;
@@ -1365,6 +1379,7 @@ function bind() {
     await setMeta('settings', S.settings); toast('Gespeichert'); $('#sIban').value = fmtIban(iban);
   };
   $('#backupBtn').onclick = makeBackup;
+  $('#fRepeat').onclick = repeatEntry;
   $('#invNew').onclick = function () { openInvoiceForm('R'); };
   $('#cashNew').onclick = function () { openInvoiceForm('Q'); };
   $('#quickCash').onclick = function () { openInvoiceForm('Q'); };
