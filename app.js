@@ -501,7 +501,9 @@ async function addFiles(files) {
   for (var i = 0; i < files.length; i++) {
     if (isPdfFile(files[i])) { await addPdf(files[i]); continue; }
     var img = await loadImage(files[i]);
-    S.fImgs.push({ id: uid(), data: scaled(img, IMG_MAX, IMG_Q), thumb: scaled(img, THUMB_MAX, THUMB_Q), isNew: true });
+    var doc = window.Scan ? await Scan.edit(img) : img; // Zuschneiden & Scan-Filter
+    if (!doc) continue;
+    S.fImgs.push({ id: uid(), data: scaled(doc, IMG_MAX, IMG_Q), thumb: scaled(doc, THUMB_MAX, THUMB_Q), isNew: true });
   }
   renderFormImgs();
 }
