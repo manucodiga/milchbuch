@@ -1071,7 +1071,7 @@ async function deliverFile(blob, name, label) {
   await modal('<p><b>' + esc(label) + ' ist bereit</b><br><span class="small muted">' + esc(name) + ' · ' + size + '</span></p>' +
     '<p class="small muted">Nach dem Tippen auf «Teilen / Sichern»: <b>«In Dateien sichern»</b> → unter <i>Orte</i> <b>Proton Drive</b> → Ordner <i>Milchbuch</i> → Sichern. Beim nächsten Mal schlägt iOS denselben Ordner vor.</p>', [
     canShare ? { label: 'Teilen / Sichern …', cls: 'primary', onClick: function (done) {
-      navigator.share({ files: [file], title: name }).then(function () { done(true); }).catch(function (err) { if (err && err.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + err.message); });
+      navigator.share({ files: [file] }).then(function () { done(true); }).catch(function (err) { if (err && err.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + err.message); });
     } } : { label: 'Öffnen / Herunterladen', cls: 'primary', onClick: function () {
       var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     } },
