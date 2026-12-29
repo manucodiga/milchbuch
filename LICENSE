@@ -22,3 +22,4 @@ SOFTWARE.
 
 ---
 vendor/jspdf.umd.min.js: jsPDF 2.5.1, (c) James Hall, yWorks GmbH and contributors, MIT License.
+vendor/pdf-lib.min.js: pdf-lib 1.17.1, (c) Andrew Dillon, MIT License.

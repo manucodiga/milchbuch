@@ -35,6 +35,7 @@
     </div>
     <div class="actions">
       <button class="btn primary big" id="quickPhoto">📷 Beleg fotografieren</button>
+      <button class="btn" id="quickPdf">📄 PDF-Beleg (z.B. aus Mail)</button>
       <button class="btn" id="quickOpen">🧾 Rechnung erhalten – noch nicht bezahlt</button>
       <button class="btn" id="quickCash">💵 Barverkauf mit Quittung</button>
       <div class="row2">
@@ -163,9 +164,10 @@
     <button class="btn primary" id="fPayNow" hidden>Als bezahlt markieren …</button>
 
     <div class="imgs" id="fImgs"></div>
-    <div class="row2">
+    <div class="row2 row3">
       <button class="btn" id="fCam">📷 Foto</button>
-      <button class="btn" id="fLib">🖼 Bild wählen</button>
+      <button class="btn" id="fLib">🖼 Bild</button>
+      <button class="btn" id="fPdf">📄 PDF</button>
     </div>
 
     <label>Betrag CHF<input id="fAmount" inputmode="decimal" placeholder="0.00" autocomplete="off" class="amount"></label>
@@ -220,6 +222,7 @@
 
 <input type="file" id="camInput" accept="image/*" capture="environment" hidden>
 <input type="file" id="libInput" accept="image/*" multiple hidden>
+<input type="file" id="pdfInput" accept="application/pdf,.pdf" multiple hidden>
 
 <script src="app.js"></script>
 </body>

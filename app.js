@@ -401,8 +401,66 @@ function scaled(img, max, q) {
   var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
   return c.toDataURL('image/jpeg', q);
 }
+function isPdfFile(f) { return f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''); }
+function isPdfData(d) { return typeof d === 'string' && d.indexOf('data:application/pdf') === 0; }
+function readAs(file, how) {
+  return new Promise(function (res, rej) {
+    var r = new FileReader();
+    r.onload = function () { res(r.result); };
+    r.onerror = function () { rej(new Error('Die Datei konnte nicht gelesen werden.')); };
+    if (how === 'url') r.readAsDataURL(file); else r.readAsArrayBuffer(file);
+  });
+}
+function dataToBytes(d) {
+  var b = atob(d.slice(d.indexOf(',') + 1)), u = new Uint8Array(b.length);
+  for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  return u;
+}
+function loadPdfLib() {
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+  return new Promise(function (res, rej) {
+    var s = document.createElement('script'); s.src = 'vendor/pdf-lib.min.js';
+    s.onload = function () { res(window.PDFLib); };
+    s.onerror = function () { rej(new Error('PDF-Bibliothek konnte nicht geladen werden.')); };
+    document.head.appendChild(s);
+  });
+}
+// Seitenzahl eines PDFs; null wenn es nicht gelesen werden kann (z.B. passwortgeschützt)
+async function pdfPages(bytes) {
+  try {
+    var L = await loadPdfLib();
+    var d = await L.PDFDocument.load(bytes, { ignoreEncryption: true });
+    return d.isEncrypted ? null : d.getPageCount();
+  } catch (e) { return null; }
+}
+// Vorschaubild für PDF-Belege: Symbol mit Dateiname
+function pdfThumb(name, pages) {
+  var w = 160, h = 220, c = document.createElement('canvas'); c.width = w; c.height = h;
+  var x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.strokeStyle = '#999'; x.lineWidth = 2; x.strokeRect(1, 1, w - 2, h - 2);
+  x.fillStyle = '#c0392b'; x.fillRect(0, 30, w, 50);
+  x.fillStyle = '#fff'; x.font = 'bold 34px sans-serif'; x.textAlign = 'center'; x.fillText('PDF', w / 2, 68);
+  x.fillStyle = '#333'; x.font = '15px sans-serif';
+  var n = String(name || '').replace(/\.pdf$/i, ''), lines = [];
+  while (n && lines.length < 3) { lines.push(n.slice(0, 16)); n = n.slice(16); }
+  lines.forEach(function (l, i) { x.fillText(l, w / 2, 112 + i * 20); });
+  if (pages) { x.fillStyle = '#777'; x.fillText(pages + (pages === 1 ? ' Seite' : ' Seiten'), w / 2, 196); }
+  return c.toDataURL('image/jpeg', 0.7);
+}
+var PDF_MAX = 15 * 1024 * 1024;
+async function addPdf(file) {
+  if (file.size > PDF_MAX) throw new Error('Das PDF «' + file.name + '» ist grösser als 15 MB. Bitte verkleinern oder als Foto erfassen.');
+  var bytes = new Uint8Array(await readAs(file, 'buf'));
+  if (String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== '%PDF') throw new Error('«' + file.name + '» ist kein gültiges PDF.');
+  var pages = await pdfPages(bytes);
+  var data = await readAs(file, 'url');
+  data = 'data:application/pdf;base64,' + data.slice(data.indexOf(',') + 1);
+  S.fImgs.push({ id: uid(), data: data, thumb: pdfThumb(file.name, pages), isNew: true, pdf: true });
+  if (pages === null) toast('Hinweis: PDF ist geschützt oder ungewöhnlich – es wird gespeichert, erscheint aber evtl. nicht im Archiv-PDF.');
+}
 async function addFiles(files) {
   for (var i = 0; i < files.length; i++) {
+    if (isPdfFile(files[i])) { await addPdf(files[i]); continue; }
     var img = await loadImage(files[i]);
     S.fImgs.push({ id: uid(), data: scaled(img, IMG_MAX, IMG_Q), thumb: scaled(img, THUMB_MAX, THUMB_Q), isNew: true });
   }
@@ -412,6 +470,11 @@ async function viewImage(im) {
   var data = im.data;
   if (!data) { var r = await DB.get('images', im.id); data = r && r.data; }
   if (!data) return;
+  if (isPdfData(data)) {
+    var blob = new Blob([dataToBytes(data)], { type: 'application/pdf' });
+    await deliverFile(blob, 'Beleg' + (S.edit && S.edit.n ? '_' + nrStr(S.edit) : '') + '.pdf', 'PDF-Beleg');
+    return;
+  }
   $('#viewerImg').src = data; $('#viewer').hidden = false;
 }
 
@@ -500,7 +563,7 @@ function openForm(entry, type, status) {
   ['#fAmount', '#fDate', '#fDue', '#fTitle', '#fDesc', '#fCat'].forEach(function (s) { $(s).disabled = lk; });
   $('#fType').classList.toggle('disabled', lk || (!!entry && entry.status === 'open'));
   $('#fPay').classList.toggle('disabled', lk);
-  $('#fCam').hidden = lk; $('#fLib').hidden = lk; $('#fSave').hidden = lk;
+  $('#fCam').hidden = lk; $('#fLib').hidden = lk; $('#fPdf').hidden = lk; $('#fSave').hidden = lk;
   $('#fStorno').hidden = !entry || lk;
   $('#fRepeat').hidden = !entry || entry.status === 'open' || !!entry.invoice;
   $('#fLocked').hidden = !lk;
@@ -1049,6 +1112,27 @@ function pdfSafe(s) {
     .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF€–—…•]/g, '?');
 }
 
+// Fügt die Original-PDF-Belege an den vorgemerkten Stellen ins Archiv-PDF ein und beschriftet die Seiten unten
+async function mergePdfs(base, ins, total, label) {
+  var L = await loadPdfLib();
+  var out = await L.PDFDocument.load(base), font = await out.embedFont(L.StandardFonts.Helvetica), added = 0;
+  for (var i = 0; i < ins.length; i++) {
+    $('#modalBox p').textContent = 'PDF-Belege werden eingefügt … ' + (i + 1) + ' / ' + ins.length;
+    var src = await L.PDFDocument.load(ins[i].bytes, { ignoreEncryption: true });
+    var pages = await out.copyPages(src, src.getPageIndices());
+    for (var k = 0; k < pages.length; k++) {
+      var pos = ins[i].after + added, p = pages[k];
+      out.insertPage(pos, p); added++;
+      var t = pdfSafe(label + ' · Beleg ' + ins[i].nr + ' · PDF-Seite ' + (k + 1) + '/' + pages.length + ' · Seite ' + (pos + 1) + ' / ' + total);
+      var sz = p.getSize(), w = font.widthOfTextAtSize(t, 7);
+      p.drawRectangle({ x: 0, y: 0, width: sz.width, height: 13, color: L.rgb(1, 1, 1), opacity: 0.85 });
+      p.drawText(t, { x: Math.max(4, sz.width - w - 12), y: 4, size: 7, font: font, color: L.rgb(0.4, 0.4, 0.4) });
+    }
+  }
+  var bytes = await out.save();
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
 async function buildPdf(archive) {
   var jsPDF = await loadJsPDF();
   var y0 = S.year, rec = yearRec(y0), entries = S.entries.slice().reverse(); // chronologisch
@@ -1056,6 +1140,7 @@ async function buildPdf(archive) {
   var doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   var M = 15, W = 210, H = 297, R = W - M, y = M;
   var who = [st.name, st.firma].filter(Boolean).join(' · ');
+  var ins = []; // PDF-Belege, die nach einer bestimmten Seite eingefügt werden
 
   function font(size, bold) { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); }
   function txt(s, x, yy, opt) { doc.text(pdfSafe(s), x, yy, opt); }
@@ -1240,9 +1325,21 @@ async function buildPdf(archive) {
       var ivd = e.invoice || e.invDoc;
       if (ivd) { font(9); txt('Beleg: eigene ' + (isQ(ivd) ? 'Quittung ' : 'Rechnung ') + invNoStr(ivd) + ' (Kopie auf der nächsten Seite)', M, y + 2); newPage(); drawInvoice(doc, e); }
       if (!imgs.length) { if (!ivd) { font(11, true); doc.setTextColor(180, 0, 0); txt('Kein Beleg vorhanden.', M, y + 4); doc.setTextColor(0); } continue; }
-      for (var k = 0; k < imgs.length; k++) {
-        var rimg = await DB.get('images', imgs[k]);
-        if (!rimg) continue;
+      var recs = [];
+      for (var k = 0; k < imgs.length; k++) { var rr = await DB.get('images', imgs[k]); if (rr) recs.push(rr); }
+      var pdfs = recs.filter(function (r) { return isPdfData(r.data); });
+      recs = recs.filter(function (r) { return !isPdfData(r.data); });
+      for (var q = 0; q < pdfs.length; q++) {
+        var pb = dataToBytes(pdfs[q].data), pc = await pdfPages(pb);
+        font(9);
+        if (pc) { txt('PDF-Beleg ' + (pdfs.length > 1 ? (q + 1) + ' ' : '') + '(' + pc + (pc === 1 ? ' Seite' : ' Seiten') + ') folgt nach dieser Seite.', M, y + 2); ins.push({ after: doc.getNumberOfPages(), bytes: pb, count: pc, nr: nrStr(e) }); }
+        else { doc.setTextColor(180, 0, 0); txt('PDF-Beleg konnte nicht eingefügt werden (geschützt?) – Original in der App bzw. im Backup.', M, y + 2); doc.setTextColor(0); }
+        y += 5;
+      }
+      if (pdfs.length) y += 2;
+      imgs = recs.map(function (r) { return r.id; });
+      for (var k = 0; k < recs.length; k++) {
+        var rimg = recs[k];
         if (k > 0 || ivd) { newPage(); font(10, true); txt('Beleg ' + nrStr(e) + ' – Bild ' + (k + 1) + ' von ' + imgs.length, M, y); y += 6; }
         var pr = doc.getImageProperties(rimg.data);
         var aw = R - M, ah = H - 14 - y, s = Math.min(aw / pr.width, ah / pr.height);
@@ -1252,14 +1349,16 @@ async function buildPdf(archive) {
     }
   }
 
-  // --- Fusszeile
-  var n = doc.getNumberOfPages();
+  // --- Fusszeile (Seitenzahlen inkl. eingefügter PDF-Seiten)
+  var n = doc.getNumberOfPages(), extra = ins.reduce(function (a, x) { return a + x.count; }, 0);
   for (var pg = 1; pg <= n; pg++) {
+    var off = ins.reduce(function (a, x) { return a + (x.after < pg ? x.count : 0); }, 0);
     doc.setPage(pg); font(8); doc.setTextColor(120);
     txt((who ? who + ' · ' : '') + 'Jahresrechnung ' + y0 + (rec.closed ? '' : ' (Entwurf)'), M, H - 8);
-    txt('Seite ' + pg + ' / ' + n, R, H - 8, { align: 'right' });
+    txt('Seite ' + (pg + off) + ' / ' + (n + extra), R, H - 8, { align: 'right' });
     doc.setTextColor(0);
   }
+  if (ins.length) return mergePdfs(doc.output('arraybuffer'), ins, n + extra, (who ? who + ' · ' : '') + 'Jahresrechnung ' + y0);
   return doc.output('blob');
 }
 
@@ -1345,6 +1444,9 @@ function bind() {
   }
   $('#camInput').onchange = onFiles;
   $('#libInput').onchange = onFiles;
+  $('#pdfInput').onchange = onFiles;
+  $('#fPdf').onclick = function () { $('#pdfInput').click(); };
+  $('#quickPdf').onclick = function () { S.quick = 'paid'; $('#pdfInput').click(); };
   $('#fImgs').onclick = function (ev) {
     var i = ev.target.getAttribute('data-i'); if (i == null) return;
     var im = S.fImgs[+i];
