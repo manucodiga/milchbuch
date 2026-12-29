@@ -1094,11 +1094,11 @@ async function makeBackup() {
       parts.push((i ? ',' : '') + JSON.stringify(im));
     }
     parts.push(']}');
-    var blob = new Blob(parts, { type: 'application/json' });
+    var blob = new Blob(parts, { type: 'application/octet-stream' }); // nicht als Text, sonst legt iOS eine .txt dazu
     var now = nowISO();
     await setMeta('lastBackup', now);
     closeModal();
-    await deliverFile(blob, 'milchbuch-backup-' + todayISO() + '.json', 'Backup (' + entries.length + ' Buchungen, ' + ids.length + ' Bilder)');
+    await deliverFile(blob, 'milchbuch-backup-' + todayISO() + '.backup', 'Backup (' + entries.length + ' Buchungen, ' + ids.length + ' Bilder)');
     await setMeta('backupSnooze', null);
     renderBackupBanner(); if (!$('#v-settings').hidden) renderSettings();
   } catch (e) { errBox(e); }
