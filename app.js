@@ -1085,20 +1085,36 @@ async function makeBackup() {
   busy('Backup wird erstellt …');
   try {
     var entries = await DB.all('entries'), years = await DB.all('years'), settings = await getMeta('settings');
-    var parts = ['{"app":"milchbuch","version":1,"exportedAt":' + JSON.stringify(nowISO()) +
-      ',"settings":' + JSON.stringify(settings || {}) + ',"years":' + JSON.stringify(years) + ',"customers":' + JSON.stringify(await DB.all('customers')) + ',"entries":' + JSON.stringify(entries) + ',"images":['];
-    // Bilder einzeln lesen, damit nicht alles auf einmal im Speicher liegt
+    // ZIP: daten.json (alle Angaben) + belege/JAHR/… als echte JPG- und PDF-Dateien
+    var byImg = {};
+    entries.forEach(function (e) { (e.images || []).forEach(function (id, k) { byImg[id] = { e: e, k: k + 1 }; }); });
+    var z = Zip.writer(), list = [];
     var ids = await p(os('images').getAllKeys());
     for (var i = 0; i < ids.length; i++) {
       var im = await DB.get('images', ids[i]);
-      parts.push((i ? ',' : '') + JSON.stringify(im));
+      if (!im || !im.data) continue;
+      var x = Zip.extOf(im.data), ref = byImg[im.id], path;
+      if (ref) path = 'belege/' + (ref.e.year || String(ref.e.date || '').slice(0, 4) || 'ohne-jahr') + '/' +
+        (ref.e.n ? nrStr(ref.e) : 'offen_' + (ref.e.date || '')) + '_' + (Zip.safe(ref.e.title) || 'Beleg') + '_' + ref.k + '.' + x.ext;
+      else path = 'belege/ohne-buchung/' + im.id + '.' + x.ext;
+      path = z.add(path, dataToBytes(im.data), ref && ref.e.date ? new Date(ref.e.date + 'T12:00:00') : null);
+      var meta = {};
+      for (var key in im) if (key !== 'data') meta[key] = im[key];
+      meta.file = path; meta.type = x.type;
+      list.push(meta);
     }
-    parts.push(']}');
-    var blob = new Blob(parts, { type: 'application/octet-stream' }); // nicht als Text, sonst legt iOS eine .txt dazu
+    var data = { app: 'milchbuch', version: 2, format: 'zip', exportedAt: nowISO(), settings: settings || {}, years: years,
+      customers: await DB.all('customers'), entries: entries, images: list };
+    z.add('daten.json', JSON.stringify(data));
+    z.add('LIESMICH.txt', 'Milchbuch-Backup vom ' + fmtDateTime(data.exportedAt) + '\r\n\r\n' +
+      'daten.json  – alle Buchungen, Rechnungen, Kunden, Jahresabschlüsse und Einstellungen\r\n' +
+      'belege/     – alle Belege als Bilder und PDFs, nach Jahr geordnet (Belegnummer_Titel_Seite)\r\n\r\n' +
+      'Zum Wiederherstellen: Milchbuch → Einstellungen → Backup einlesen → diese ZIP-Datei wählen.\r\n');
+    var blob = z.finish('application/zip');
     var now = nowISO();
     await setMeta('lastBackup', now);
     closeModal();
-    await deliverFile(blob, 'milchbuch-backup-' + todayISO() + '.backup', 'Backup (' + entries.length + ' Buchungen, ' + ids.length + ' Bilder)');
+    await deliverFile(blob, 'milchbuch-backup-' + todayISO() + '.zip', 'Backup (' + entries.length + ' Buchungen, ' + list.length + ' Belegdateien)');
     await setMeta('backupSnooze', null);
     renderBackupBanner(); if (!$('#v-settings').hidden) renderSettings();
   } catch (e) { errBox(e); }
@@ -1106,24 +1122,48 @@ async function makeBackup() {
 function readFileText(file) {
   return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsText(file); });
 }
+// Bilder aus dem ZIP einzeln in die Datenbank schreiben (nie alles auf einmal im Speicher)
+async function importZipImages(zip, prefix, metas) {
+  var missing = 0;
+  for (var i = 0; i < metas.length; i++) {
+    var m = metas[i], en = zip.get(prefix + m.file);
+    if (!en) { missing++; continue; }
+    var rec = {};
+    for (var k in m) if (k !== 'file' && k !== 'type') rec[k] = m[k];
+    rec.data = await Zip.blobToDataURL(await en.blob(m.type));
+    await DB.write(['images'], function (o) { o('images').put(rec); });
+  }
+  return missing;
+}
 async function importBackup(file) {
   try {
-    var data = JSON.parse(await readFileText(file));
+    var zip = await Zip.read(file), data, prefix = '';
+    if (zip) {
+      var dj = zip.find('daten.json');
+      if (!dj) throw new Error('In der ZIP-Datei fehlt «daten.json». Ist das ein Milchbuch-Backup?');
+      prefix = dj.name.slice(0, dj.name.length - 'daten.json'.length);
+      data = JSON.parse(await dj.text());
+    } else {
+      try { data = JSON.parse(await readFileText(file)); } catch (_) { throw new Error('Diese Datei ist kein Backup (weder ZIP- noch JSON-Backup).'); }
+    }
     if (data.app !== 'milchbuch') throw new Error('Das ist keine Milchbuch-Backupdatei.');
     var ok = await confirmBox('Backup vom ' + fmtDateTime(data.exportedAt) + ' einlesen? ' + data.entries.length + ' Buchungen, ' + data.images.length +
-      ' Bilder. Buchungen mit gleicher ID werden durch die Version aus dem Backup ersetzt, alles andere bleibt.', 'Einlesen');
+      ' Belegdateien. Buchungen mit gleicher ID werden durch die Version aus dem Backup ersetzt, alles andere bleibt.', 'Einlesen');
     if (!ok) return;
-    busy('Backup wird eingelesen …');
+    busy('Backup wird eingelesen … Bei vielen Belegen kann das eine Weile dauern.');
+    var missing = zip ? await importZipImages(zip, prefix, data.images) : 0;
     await DB.write(['entries', 'images', 'years', 'meta', 'customers'], function (o) {
       (data.customers || []).forEach(function (x) { o('customers').put(x); });
-      data.images.forEach(function (x) { o('images').put(x); });
+      if (!zip) data.images.forEach(function (x) { o('images').put(x); });
       data.entries.forEach(function (x) { o('entries').put(x); });
       data.years.forEach(function (x) { o('years').put(x); });
       if (data.settings && !S.settings.name) o('meta').put({ key: 'settings', value: data.settings });
     });
     S.settings = (await getMeta('settings')) || {};
     await loadYears(); await loadCustomers(); await refresh(); closeModal();
-    toast('Backup eingelesen'); renderSettings();
+    if (missing) modal('<p><b>Backup eingelesen</b></p><p>' + missing + ' Belegdatei(en) fehlten in der ZIP-Datei und konnten nicht wiederhergestellt werden.</p>');
+    else toast('Backup eingelesen');
+    renderSettings();
   } catch (e) { errBox(e); }
 }
 
