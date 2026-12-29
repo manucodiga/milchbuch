@@ -120,6 +120,11 @@
       <h3>Datensicherung</h3>
       <p class="small">Alle Daten liegen <b>nur auf diesem Gerät</b>. Wird die App gelöscht oder Safari-Daten entfernt, sind sie weg. Mach regelmässig ein Backup und sichere es in Proton Drive («In Dateien sichern» → Proton Drive → Ordner Milchbuch).</p>
       <p id="backupInfo" class="small muted"></p>
+      <div class="row2">
+        <label>Erinnern nach<select id="sBkDays"><option value="3">3 Tagen</option><option value="7">7 Tagen</option><option value="14">14 Tagen</option><option value="30">30 Tagen</option></select></label>
+        <label>oder nach<select id="sBkCount"><option value="5">5 Einträgen</option><option value="10">10 Einträgen</option><option value="20">20 Einträgen</option><option value="0">– nur Zeit –</option></select></label>
+      </div>
+      <p class="small muted">Ist ein Backup fällig, fragt die App beim Öffnen nach (höchstens einmal pro Tag).</p>
       <button class="btn primary" id="backupBtn">Backup erstellen</button>
       <button class="btn" id="importBtn">Backup einlesen …</button>
       <input type="file" id="importFile" accept=".json,application/json" hidden>
